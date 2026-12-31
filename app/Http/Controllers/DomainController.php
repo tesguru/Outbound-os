@@ -72,10 +72,10 @@ class DomainController extends Controller
             'notes'       => 'nullable|string',
         ]);
 
-        $domain = strtolower(trim($request->domain));
+        $domain = trim((string) $request->domain);
 
         $existing = Domain::where('user_id', Auth::id())
-                          ->whereRaw('LOWER(domain) = ?', [$domain])
+                          ->where('domain', $domain)
                           ->first();
 
         $data = [
@@ -101,7 +101,7 @@ class DomainController extends Controller
         // If marked sold, update its leads too
         if (($request->status ?? 'outbounding') === 'sold') {
             \App\Models\Lead::where('user_id', Auth::id())
-                            ->where('domain', strtolower(trim($request->domain)))
+                            ->where('domain', $domain)
                             ->where('status', '!=', 'sold')
                             ->update(['status' => 'sold']);
         }
@@ -116,7 +116,7 @@ class DomainController extends Controller
     {
         $request->validate(['domain' => 'required|string|max:255']);
 
-        $domain = strtolower(trim($request->domain));
+        $domain = trim((string) $request->domain);
 
         Domain::firstOrCreate(
             ['user_id' => Auth::id(), 'domain' => $domain],
@@ -201,7 +201,7 @@ class DomainController extends Controller
         ]);
 
         $domain->update([
-            'domain'        => strtolower(trim($request->domain)),
+            'domain'        => trim((string) $request->domain),
             'price'         => $request->price ?? 0,
             'currency'      => $request->currency ?: 'USD',
             'registrar'     => $request->registrar,

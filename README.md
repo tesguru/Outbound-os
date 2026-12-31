@@ -1,58 +1,62 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# ReachDraft
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+**ReachDraft** is the rebranded Outbound OS Laravel application: one small, self-hosted app that combines email verification with Gmail outreach draft creation and follow-ups.
 
-## About Laravel
+The name reflects the two jobs the app does: **reach** the right inbox (verify addresses with self-hosted Reacher) and **draft** personalized emails (initial + follow-up drafts via connected Gmail accounts). The app never sends marketing emails automatically.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## What's inside
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Email verification** — paste 10–5000 business emails, extract/dedupe/validate syntax, verify each address with a queued job against self-hosted Reacher, see results and history, pause/resume batches, copy valid/invalid/unknown/selected emails, export CSV.
+- **Outbound campaigns** — paste leads, dedupe and split across Gmail accounts (25 recipients per Gmail account per campaign), create/label Gmail drafts with company-default or first-name personalization, create follow-up drafts, delete campaign-created drafts on campaign deletion.
+- **Domains & leads** — existing domain tracking and lead saving features preserved.
+- **Queue-driven processing** — verification jobs, campaign label jobs, initial draft jobs and follow-up jobs all run through Laravel's database queue (two worker processes on the VPS).
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Stack
 
-## Learning Laravel
+Laravel 13 / PHP 8.3 · Blade + plain CSS (no React/Vue/Next.js/Node backend) · PostgreSQL · Laravel Queue (`database`) · Docker for Reacher only.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Quick start (local)
 
 ```bash
-composer require laravel/boost --dev
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
 
-php artisan boost:install
+# Start the self-hosted Reacher backend (requires outbound TCP 25)
+REACHER_SECRET='choose-a-long-random-secret' docker compose -f docker/reacher-compose.yml up -d
+
+# In separate terminals:
+php artisan serve
+php artisan queue:work database --queue=default --tries=3 --timeout=90
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Set `REACHER_BASE_URL=http://127.0.0.1:8085` and `REACHER_SECRET` to the same secret in `.env`.
 
-## Contributing
+## Main routes (all require authentication + CSRF)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Route | Purpose |
+| --- | --- |
+| `GET /dashboard` | Outbound + email verification summary cards |
+| `GET /verify`, `POST /verify` | Paste emails, create a verification batch (redirects to results) |
+| `GET /batches`, `GET /batches/{batch}` | Batch history and batch results |
+| `GET /batches/{batch}/results` | Filtered, paginated JSON results (lightweight polling) |
+| `GET /batches/{batch}/emails` | Copy group emails (valid/invalid/unknown) |
+| `POST /batches/{batch}/pause`, `POST /batches/{batch}/resume` | Pause / resume pending verification jobs |
+| `GET /batches/{batch}/export` | Streamed CSV export |
+| `POST /campaigns/{id}/jobs/drafts`, `.../followups` | Queue campaign draft / follow-up jobs |
+| `GET /campaigns/{id}/jobs/progress` | Lightweight polling for campaign job progress |
 
-## Code of Conduct
+## Verification safety
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+- `UNKNOWN` is **never** counted as `INVALID`. Only documented Reacher `safe` results are displayed as `VALID`.
+- SMTP checks can be blocked by provider firewalls, catch-all domains and greylisting; a `VALID` result is not a guarantee of inbox delivery.
+- No aggressive SMTP probing and no marketing email sending from the verification platform.
+- Reacher internals and credentials are logged server-side only; browser errors stay generic.
 
-## Security Vulnerabilities
+## Tests
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```bash
+php artisan test
+```
 
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+See [DEPLOYMENT.md](DEPLOYMENT.md) for VPS-specific deployment steps, environment variables, memory estimates and test results.

@@ -7,6 +7,8 @@ use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\RecipientController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\DomainController;
+use App\Http\Controllers\VerificationController;
+use App\Http\Controllers\CampaignJobController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -26,10 +28,25 @@ Route::get('/auth/logout', [GoogleController::class, 'logout'])->name('logout');
 // ============================================================
 Route::middleware('auth')->group(function () {
 
-    // Dashboard (view computes its own stats so it works with any cached route)
-    Route::get('/dashboard', function () {
-        return view('dashboard');
-    })->name('dashboard');
+    // Dashboard (outbound + email verification summary)
+    Route::get('/dashboard', [VerificationController::class, 'dashboard'])->name('dashboard');
+
+    // ============================================================
+    // EMAIL VERIFICATION (self-hosted Reacher)
+    // ============================================================
+    Route::get('/verify', [VerificationController::class, 'index'])->name('verification.verify');
+    Route::post('/verify', [VerificationController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('verification.store');
+    Route::get('/verification', [VerificationController::class, 'index'])->name('verification.index');
+
+    Route::get('/batches', [VerificationController::class, 'batches'])->name('verification.batches');
+    Route::get('/batches/{batch}/results', [VerificationController::class, 'results'])->name('verification.batches.results');
+    Route::get('/batches/{batch}/emails', [VerificationController::class, 'copyEmails'])->name('verification.batches.emails');
+    Route::post('/batches/{batch}/pause', [VerificationController::class, 'pause'])->name('verification.batches.pause');
+    Route::post('/batches/{batch}/resume', [VerificationController::class, 'resume'])->name('verification.batches.resume');
+    Route::get('/batches/{batch}/export', [VerificationController::class, 'export'])->name('verification.batches.export');
+    Route::get('/batches/{batch}', [VerificationController::class, 'show'])->name('verification.batches.show');
 
     Route::post('/dashboard/target', function (Request $request) {
         $request->validate(['weekly_email_target' => 'required|integer|min:1|max:1000']);
@@ -42,6 +59,8 @@ Route::middleware('auth')->group(function () {
 
     // Gmail Accounts
     Route::get('/gmail-accounts', [GmailAccountController::class, 'index'])->name('gmail-accounts.index');
+    Route::get('/gmail-accounts/{id}/labels', [GmailAccountController::class, 'labels'])->name('gmail-accounts.labels');
+    Route::delete('/gmail-accounts/{id}/labels', [GmailAccountController::class, 'deleteLabel'])->name('gmail-accounts.labels.delete');
     Route::delete('/gmail-accounts/{id}', [GmailAccountController::class, 'destroy'])->name('gmail-accounts.destroy');
     Route::post('/gmail-accounts/{id}/toggle', [GmailAccountController::class, 'toggleActive'])->name('gmail-accounts.toggle');
     Route::post('/gmail-accounts/{id}/limit', [GmailAccountController::class, 'updateLimit'])->name('gmail-accounts.limit');
@@ -78,14 +97,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/campaigns', [CampaignController::class, 'store'])->name('campaigns.store');
     Route::get('/campaigns/{id}', [CampaignController::class, 'show'])->name('campaigns.show');
     Route::delete('/campaigns/{id}', [CampaignController::class, 'destroy'])->name('campaigns.destroy');
-Route::get('/campaigns/{id}/sequences', [CampaignController::class, 'manageSequences'])->name('campaigns.sequences');
-Route::post('/campaigns/{id}/sequences', [CampaignController::class, 'updateSequences'])->name('campaigns.sequences.update');
+    // Queue-driven campaign draft/follow-up generation
+    Route::post('/campaigns/{id}/jobs/drafts', [CampaignJobController::class, 'dispatchDrafts'])->name('campaigns.jobs.drafts');
+    Route::post('/campaigns/{id}/jobs/followups', [CampaignJobController::class, 'dispatchFollowups'])->name('campaigns.jobs.followups');
+    Route::get('/campaigns/{id}/jobs/progress', [CampaignJobController::class, 'progress'])->name('campaigns.jobs.progress');
 
-Route::post('/campaigns/{id}/recipients/drafts-batch', [RecipientController::class, 'createDraftsBatch'])->name('campaigns.recipients.drafts-batch');
-Route::post('/campaigns/{id}/recipients/followups-batch', [RecipientController::class, 'createFollowupsBatch'])->name('campaigns.recipients.followups-batch');
+    // Legacy HTTP batch endpoints (kept for compatibility)
+    Route::post('/campaigns/{id}/recipients/drafts-batch', [RecipientController::class, 'createDraftsBatch'])->name('campaigns.recipients.drafts-batch');
+    Route::post('/campaigns/{id}/recipients/followups-batch', [RecipientController::class, 'createFollowupsBatch'])->name('campaigns.recipients.followups-batch');
     // Recipients
     Route::get('/campaigns/{id}/recipients/paste', [RecipientController::class, 'paste'])->name('campaigns.recipients.paste');
-    Route::post('/campaigns/{id}/recipients/analyse', [RecipientController::class, 'analyse'])->name('campaigns.recipients.analyse');
+    Route::match(['get', 'post'], '/campaigns/{id}/recipients/analyse', [RecipientController::class, 'analyse'])->name('campaigns.recipients.analyse');
     Route::post('/campaigns/{id}/recipients/confirm', [RecipientController::class, 'confirm'])->name('campaigns.recipients.confirm');
     Route::post('/campaigns/{id}/recipients/drafts', [RecipientController::class, 'createDrafts'])->name('campaigns.recipients.drafts');
     Route::post('/campaigns/{id}/recipients/mark-sent', [RecipientController::class, 'markSent'])->name('campaigns.recipients.mark-sent');

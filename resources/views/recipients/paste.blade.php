@@ -36,7 +36,7 @@
         <div class="card" style="margin-bottom:1rem;">
             <div class="card-title" style="margin-bottom:0.3rem;">Paste Recipients</div>
             <div class="card-sub" style="margin-bottom:1.5rem;">
-                Paste emails separated by newline, comma, or semicolon — duplicates and invalid emails are removed automatically
+                Paste emails separated by newline, comma, or semicolon. Duplicates and invalid emails are removed automatically. To prevent spam, each Gmail account can handle up to <strong style="color:var(--accent);">25 recipients per campaign</strong>. The system will auto-split across your connected accounts.
             </div>
 
             <div class="form-group">
@@ -58,6 +58,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-top:0.75rem;padding:0.75rem 1rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;">
                 <div style="font-size:0.68rem;color:var(--muted);">
                     Emails detected: <span id="emailCount" style="color:var(--accent);font-family:'Syne',sans-serif;font-weight:700;">0</span>
+                    <span style="margin-left:0.5rem;color:var(--muted);">· Max for this campaign: <span id="maxAllowed" style="color:var(--accent);font-family:'Syne',sans-serif;font-weight:700;">{{ $campaign->gmailAccounts->sum(fn($a) => min((int)$a->pivot->recipient_limit, 25)) }}</span></span>
                 </div>
                 <div style="display:flex;align-items:center;gap:0.5rem;">
                     <span id="autosaveStatus" style="font-size:0.62rem;color:var(--muted);"></span>
@@ -71,6 +72,8 @@
                 </div>
             </div>
 
+            <div id="capacityResult" style="display:none;margin-top:0.6rem;padding:0.6rem 0.875rem;border-radius:8px;font-size:0.68rem;"></div>
+
             {{-- Autosave result --}}
             <div id="autosaveResult" style="display:none;margin-top:0.6rem;padding:0.6rem 0.875rem;background:var(--accent-dim);border:1px solid rgba(74,222,128,0.2);border-radius:8px;font-size:0.68rem;color:var(--accent);"></div>
 
@@ -80,41 +83,14 @@
                 <div style="display:flex;flex-direction:column;gap:0.3rem;">
                     <div style="font-size:0.68rem;color:var(--muted);">1. Invalid emails removed automatically</div>
                     <div style="font-size:0.68rem;color:var(--muted);">2. Duplicates removed automatically</div>
-                    <div style="font-size:0.68rem;color:var(--muted);">3. Real names fetched from Gmail contacts</div>
+
                     <div style="font-size:0.68rem;color:var(--muted);">4. Company names extracted from email domains</div>
                     <div style="font-size:0.68rem;color:var(--muted);">5. You review and confirm before saving</div>
                 </div>
             </div>
         </div>
 
-        {{-- Card 2: Campaign Websites (separate from recipients) --}}
-        <div class="card" style="margin-bottom:1rem;">
-            <div class="card-title" style="margin-bottom:0.3rem;">🔗 Campaign Websites</div>
-            <div class="card-sub" style="margin-bottom:1.5rem;">
-                Paste website URLs — one per line. These are saved to the campaign (not to individual recipients) so you can open them all quickly from the campaign page.
-            </div>
 
-            <div class="form-group">
-                <label class="form-label">Website URLs <span style="color:var(--muted);font-weight:400;font-size:0.65rem;">(optional)</span></label>
-                <textarea
-                    name="websites"
-                    class="form-input"
-                    rows="10"
-                    placeholder="https://facebook.com/acme&#10;https://techco.com&#10;https://startup.io&#10;https://linkedin.com/company/agency&#10;..."
-                    style="resize:vertical;line-height:1.8;font-size:0.8rem;"
-                >{{ old('websites') }}</textarea>
-            </div>
-
-            {{-- URL live counter --}}
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:0.75rem;padding:0.75rem 1rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;">
-                <div style="font-size:0.68rem;color:var(--muted);">
-                    URLs detected: <span id="urlCount" style="color:var(--accent);font-family:'Syne',sans-serif;font-weight:700;">0</span>
-                </div>
-                <div style="font-size:0.65rem;color:var(--muted);">
-                    Saved to campaign · open all in one click from campaign page
-                </div>
-            </div>
-        </div>
 
         <div style="display:flex;gap:0.75rem;justify-content:flex-end;margin-top:1rem;">
             <a href="{{ route('campaigns.show', $campaign->id) }}" class="btn btn-ghost">Cancel</a>
@@ -192,26 +168,45 @@
     const counter    = document.getElementById('emailCount');
     const emailRegex = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
 
+    const maxAllowed = {{ $campaign->gmailAccounts->sum(fn($a) => min((int)$a->pivot->recipient_limit, 25)) }};
+    const capacityResult = document.getElementById('capacityResult');
+    const submitBtn = document.querySelector('button[type="submit"].btn-primary');
+
+    function renderCapacity() {
+        const detected = countEmails();
+        const remaining = Math.max(0, maxAllowed - detected);
+        if (detected > maxAllowed) {
+            const needed = detected - maxAllowed;
+            const accountsNeeded = Math.ceil(needed / 25);
+            capacityResult.style.display = 'block';
+            capacityResult.style.background = 'rgba(239,68,68,0.08)';
+            capacityResult.style.border = '1px solid rgba(239,68,68,0.2)';
+            capacityResult.style.color = 'var(--red)';
+            capacityResult.textContent = `⚠️ ${detected} leads detected, but campaign capacity is ${maxAllowed}. Connect at least ${accountsNeeded} more Gmail account(s) (max 25 each) or reduce leads before continuing.`;
+            if (submitBtn) submitBtn.disabled = true;
+        } else {
+            capacityResult.style.display = 'block';
+            capacityResult.style.background = 'var(--accent-dim)';
+            capacityResult.style.border = '1px solid rgba(74,222,128,0.2)';
+            capacityResult.style.color = 'var(--accent)';
+            capacityResult.textContent = detected > 0
+                ? `✅ ${detected} leads fit. Remaining capacity: ${remaining}. They will be auto-split across connected Gmail accounts.`
+                : `ℹ️ Campaign capacity: ${maxAllowed} leads total (max 25 per Gmail account).`;
+            if (submitBtn) submitBtn.disabled = false;
+        }
+        return detected;
+    }
+
     function countEmails() {
         const matches = textarea.value.match(emailRegex);
         counter.textContent = matches ? matches.length : 0;
         return matches ? matches.length : 0;
     }
 
-    textarea.addEventListener('input', countEmails);
-    countEmails();
+    textarea.addEventListener('input', renderCapacity);
+    renderCapacity();
 
-    // URL counter
-    const urlTextarea = document.querySelector('textarea[name="websites"]');
-    const urlCounter  = document.getElementById('urlCount');
 
-    function countUrls() {
-        const lines = urlTextarea.value.split('\n').filter(l => l.trim().length > 0);
-        urlCounter.textContent = lines.length;
-    }
-
-    urlTextarea.addEventListener('input', countUrls);
-    countUrls();
 
     // ============================================================
     // SAVE PASTED LEADS TO MASTER LIST

@@ -25,12 +25,8 @@
                 </div>
                 <div class="form-group">
                     <label class="form-label">Template Type</label>
-                    <select name="type" class="form-input" required id="typeSelect">
-                        <option value="">— Select type —</option>
-                        <option value="personal" {{ old('type')=='personal' ? 'selected' : '' }}>👤 Personal (uses first name)</option>
-                        <option value="company" {{ old('type')=='company' ? 'selected' : '' }}>🏢 Company (uses company name)</option>
-                    </select>
-                    @error('type')<div style="color:var(--red);font-size:0.65rem;margin-top:0.3rem;">{{ $message }}</div>@enderror
+                    <input type="hidden" name="type" value="company">
+                    <div class="form-input" style="background:var(--bg);color:var(--muted);">🏢 Company (default)</div>
                 </div>
             </div>
 

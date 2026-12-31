@@ -26,7 +26,7 @@ class TemplateController extends Controller
     {
         $request->validate([
             'name'     => 'required|string|max:255',
-            'type'     => 'required|in:personal,company',
+            'type'     => 'nullable|in:personal,company',
             'category' => 'required|in:initial,followup',
             'subject'  => 'required|string|max:255',
             'body'     => 'required|string',
@@ -35,7 +35,7 @@ class TemplateController extends Controller
         Template::create([
             'user_id'   => Auth::id(),
             'name'      => $request->name,
-            'type'      => $request->type,
+            'type'      => 'company',
             'category'  => $request->category,
             'subject'   => $request->subject,
             'body'      => $request->body,
@@ -62,7 +62,7 @@ class TemplateController extends Controller
 
         $request->validate([
             'name'     => 'required|string|max:255',
-            'type'     => 'required|in:personal,company',
+            'type'     => 'nullable|in:personal,company',
             'category' => 'required|in:initial,followup',
             'subject'  => 'required|string|max:255',
             'body'     => 'required|string',
@@ -70,7 +70,7 @@ class TemplateController extends Controller
 
         $template->update([
             'name'      => $request->name,
-            'type'      => $request->type,
+            'type'      => 'company',
             'category'  => $request->category,
             'subject'   => $request->subject,
             'body'      => $request->body,

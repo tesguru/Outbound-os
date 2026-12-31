@@ -124,7 +124,7 @@ class LeadController extends Controller
             if ($lead) {
                 if (!$lead->company_name) $lead->company_name = $extracted['company_name'];
                 if (!$lead->first_name)   $lead->first_name   = $extracted['first_name'];
-                if ($domain && !$lead->domain) $lead->domain = strtolower(trim($domain));
+                if ($domain && !$lead->domain) $lead->domain = trim((string) $domain);
                 if (!$lead->list_name && $listName) $lead->list_name = $listName;
                 if ($lead->status === 'lost') $lead->status = 'saved';
                 $lead->save();
@@ -136,7 +136,7 @@ class LeadController extends Controller
                     'email'              => $email,
                     'first_name'         => $extracted['first_name'],
                     'company_name'       => $extracted['company_name'],
-                    'domain'             => $domain ? strtolower(trim($domain)) : null,
+                    'domain'             => $domain ? trim((string) $domain) : null,
                     'list_name'          => $listName ?: null,
                     'status'             => 'saved',
                 ]);
@@ -176,7 +176,7 @@ class LeadController extends Controller
             'email'        => strtolower(trim($request->email)),
             'first_name'   => $request->first_name,
             'company_name' => $request->company_name,
-            'domain'       => $request->domain ? strtolower(trim($request->domain)) : null,
+            'domain'       => $request->domain ? trim((string) $request->domain) : null,
             'list_name'    => $request->list_name ?: null,
             'website'      => $request->website,
             'status'       => $request->status,

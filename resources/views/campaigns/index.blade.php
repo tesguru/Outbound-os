@@ -26,12 +26,12 @@
             <div style="display:flex;align-items:center;justify-content:space-between;">
                 <div style="display:flex;align-items:center;gap:1rem;">
                     <div style="width:42px;height:42px;border-radius:10px;background:var(--accent-dim);border:1px solid rgba(74,222,128,0.2);display:flex;align-items:center;justify-content:center;font-size:1.1rem;">
-                        {{ $campaign->template_type === 'personal' ? '👤' : '🏢' }}
+                        ◎
                     </div>
                     <div>
                         <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:0.95rem;">{{ $campaign->name }}</div>
                         <div style="font-size:0.68rem;color:var(--muted);margin-top:0.15rem;">
-                            {{ ucfirst($campaign->template_type) }} · {{ $campaign->recipients_count }} recipients · Created {{ $campaign->created_at->diffForHumans() }}
+                            {{ $campaign->domain ? $campaign->domain . ' · ' : '' }}{{ $campaign->recipients_count }} recipients · Created {{ $campaign->created_at->diffForHumans() }}
                         </div>
                     </div>
                 </div>
@@ -41,7 +41,7 @@
                     </span>
                     <div style="display:flex;gap:0.4rem;" onclick="event.stopPropagation()">
                         <a href="{{ route('campaigns.show', $campaign->id) }}" class="btn btn-ghost" style="padding:0.4rem 0.75rem;font-size:0.68rem;">View</a>
-                        <form action="{{ route('campaigns.destroy', $campaign->id) }}" method="POST" onsubmit="return confirm('Delete this campaign?')">
+                        <form action="{{ route('campaigns.destroy', $campaign->id) }}" method="POST" onsubmit="return confirm('Delete this campaign and its Gmail drafts created by this campaign? Campaign data will be removed, but sent emails already in Gmail will remain.')">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-danger" style="padding:0.4rem 0.75rem;font-size:0.68rem;">Delete</button>

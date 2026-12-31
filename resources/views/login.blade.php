@@ -317,8 +317,8 @@
 
     <div class="brand">
         <div class="brand-icon"></div>
-        <h1>OutboundOS</h1>
-        <p>Manual Outbound Engine</p>
+        <h1>ReachDraft</h1>
+        <p>Verify · Draft · Outreach</p>
     </div>
 
     <div class="card">

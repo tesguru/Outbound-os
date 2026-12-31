@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OutboundOS — @yield('title')</title>
+    <title>ReachDraft — @yield('title')</title>
     <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -706,8 +706,8 @@
     <div class="sidebar-brand">
         <div class="sidebar-brand-icon">⚡</div>
         <div class="sidebar-brand-text">
-            <h2>OutboundOS</h2>
-            <span>Outbound Engine</span>
+            <h2>ReachDraft</h2>
+            <span>Verify · Draft · Outreach</span>
         </div>
     </div>
 
@@ -718,6 +718,14 @@
         </a>
         <a href="{{ route('campaigns.index') }}" class="nav-item {{ request()->routeIs('campaigns.*') ? 'active' : '' }}" onclick="closeSidebar()">
             <span class="icon">◎</span> Campaigns
+        </a>
+
+        <div class="nav-label">Verify</div>
+        <a href="{{ route('verification.verify') }}" class="nav-item {{ request()->routeIs('verification.verify') ? 'active' : '' }}" onclick="closeSidebar()">
+            <span class="icon">✓</span> Verify Emails
+        </a>
+        <a href="{{ route('verification.batches') }}" class="nav-item {{ request()->routeIs('verification.batches*') ? 'active' : '' }}" onclick="closeSidebar()">
+            <span class="icon">▤</span> Verification Batches
         </a>
 
         <div class="nav-label">Data</div>

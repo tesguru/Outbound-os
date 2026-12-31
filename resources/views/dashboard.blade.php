@@ -230,6 +230,38 @@
     </div>
 </div>
 
+{{-- Email Verification summary (Reacher) --}}
+@php $vs = $verificationStats ?? ['total_verified'=>0,'valid'=>0,'invalid'=>0,'unknown'=>0,'catch_all'=>0,'batches'=>0]; @endphp
+<div class="card" style="margin-bottom:1.5rem;">
+    <div class="card-header">
+        <div>
+            <div class="card-title">✉ Email Verification</div>
+            <div class="card-sub">Checks run by self-hosted Reacher · no emails are sent</div>
+        </div>
+        <a href="{{ route('verification.verify') }}" class="btn btn-primary">+ Verify Emails</a>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0.75rem;padding:0 1.25rem 1.25rem;">
+        <div class="stat-card"><div class="stat-label">Total Verified</div><div class="stat-value"><span>{{ $vs['total_verified'] }}</span></div></div>
+        <div class="stat-card"><div class="stat-label">Valid</div><div class="stat-value"><span style="color:var(--accent);">{{ $vs['valid'] }}</span></div></div>
+        <div class="stat-card"><div class="stat-label">Invalid</div><div class="stat-value"><span style="color:var(--red);">{{ $vs['invalid'] }}</span></div></div>
+        <div class="stat-card"><div class="stat-label">Unknown</div><div class="stat-value"><span style="color:var(--yellow);">{{ $vs['unknown'] }}</span></div></div>
+        <div class="stat-card"><div class="stat-label">Catch-all</div><div class="stat-value"><span style="color:var(--blue);">{{ $vs['catch_all'] }}</span></div></div>
+        <div class="stat-card"><div class="stat-label">Batches</div><div class="stat-value"><span>{{ $vs['batches'] }}</span></div></div>
+    </div>
+    @if(!empty($recentBatches) && $recentBatches->isNotEmpty())
+        <div style="padding:0 1.25rem 1.25rem;">
+            <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:0.5rem;">Recent verification batches</div>
+            @foreach($recentBatches as $b)
+                <a href="{{ route('verification.batches.show', $b->id) }}" style="display:flex;align-items:center;gap:0.75rem;padding:0.55rem 0;border-bottom:1px solid var(--border);text-decoration:none;color:var(--text);">
+                    <span style="flex:1;font-size:0.72rem;">{{ $b->name }}</span>
+                    <span style="font-size:0.65rem;color:var(--muted);">{{ $b->processed_emails }}/{{ $b->total_emails }}</span>
+                    <span class="badge badge-green">{{ $b->status }}</span>
+                </a>
+            @endforeach
+        </div>
+    @endif
+</div>
+
 <div class="grid-2">
     <div class="card">
         <div class="card-header">

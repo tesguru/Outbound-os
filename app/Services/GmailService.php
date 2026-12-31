@@ -29,6 +29,10 @@ class GmailService
             Gmail::GMAIL_LABELS,
             Gmail::GMAIL_READONLY,
         ]);
+        $this->client->setHttpClient(new \GuzzleHttp\Client([
+            'timeout' => 20,
+            'connect_timeout' => 10,
+        ]));
 
         $this->refreshIfExpired();
         $this->gmail = new Gmail($this->client);
@@ -175,6 +179,55 @@ class GmailService
         }
     }
 
+    public function listLabels()
+    {
+        try {
+            $labels = $this->gmail->users_labels->listUsersLabels('me');
+            $out = [];
+            foreach ($labels->getLabels() ?? [] as $label) {
+                $type = $label->getType();
+                $id = $label->getId();
+                $out[] = [
+                    'id' => $id,
+                    'name' => $label->getName(),
+                    'type' => $type,
+                    'deletable' => $type === 'user' && !str_starts_with((string) $id, 'CATEGORY_'),
+                ];
+            }
+            usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
+            return ['success' => true, 'labels' => $out];
+        } catch (\Exception $e) {
+            Log::error('listLabels failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => $e->getMessage(), 'labels' => []];
+        }
+    }
+
+    public function deleteLabel($labelId)
+    {
+        try {
+            $this->gmail->users_labels->delete('me', $labelId);
+            return ['success' => true];
+        } catch (\Exception $e) {
+            Log::warning('deleteLabel failed', ['label_id' => $labelId, 'error' => $e->getMessage()]);
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    public function deleteDraft($draftId)
+    {
+        try {
+            $this->gmail->users_drafts->delete('me', $draftId);
+            return ['success' => true];
+        } catch (\Exception $e) {
+            Log::warning('deleteDraft failed', [
+                'draft_id' => $draftId,
+                'email'    => $this->account->email ?? null,
+                'error'    => $e->getMessage(),
+            ]);
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
     public function getThreadMessages($threadId)
     {
         try {
@@ -261,32 +314,7 @@ class GmailService
         }
     }
 
-    public function getContactName(string $email): ?string
-    {
-        try {
-            $peopleService = new \Google\Service\PeopleService($this->client);
-            $results = $peopleService->people_connections->listPeopleConnections(
-                'people/me',
-                ['personFields' => 'names,emailAddresses']
-            );
 
-            foreach ($results->getConnections() ?? [] as $person) {
-                foreach ($person->getEmailAddresses() ?? [] as $emailAddress) {
-                    if (strtolower($emailAddress->getValue()) === strtolower($email)) {
-                        $names = $person->getNames();
-                        if (!empty($names)) {
-                            return $names[0]->getDisplayName();
-                        }
-                    }
-                }
-            }
-
-            return null;
-        } catch (\Exception $e) {
-            Log::error('getContactName failed', ['error' => $e->getMessage()]);
-            return null;
-        }
-    }
 
     public static function extractNamesFromEmail($email)
     {

@@ -6,13 +6,7 @@
 @section('topbar-actions')
     <a href="{{ route('campaigns.index') }}" class="btn btn-ghost">← Back</a>
     <a href="{{ route('campaigns.recipients.paste', $campaign->id) }}" class="btn btn-ghost">+ Add Recipients</a>
-    <a href="{{ route('campaigns.sequences', $campaign->id) }}" class="btn btn-ghost">⚙️ Sequences</a>
 
-    @if($statusCounts['draft_created'] > 0)
-    <button class="btn btn-ghost" onclick="document.getElementById('markSentModal').classList.add('open')">
-        ✅ Mark Sent ({{ $statusCounts['draft_created'] }})
-    </button>
-    @endif
 
     @if($statusCounts['pending'] > 0)
     <button class="btn btn-primary" onclick="createDrafts()">
@@ -20,11 +14,17 @@
     </button>
     @endif
 
-    @if($statusCounts['sent'] > 0 && $campaign->followupSequences->count() > 0)
+    @if(($statusCounts['sent'] + $statusCounts['draft_created']) > 0)
     <button class="btn btn-ghost" onclick="document.getElementById('followupModal').classList.add('open')">
         🔁 Create Follow-ups
     </button>
     @endif
+
+    <form action="{{ route('campaigns.destroy', $campaign->id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Delete this campaign and its Gmail drafts created by this campaign? Sent emails already in Gmail will not be deleted.')">
+        @csrf
+        @method('DELETE')
+        <button type="submit" class="btn btn-danger">Delete Campaign</button>
+    </form>
 @endsection
 
 @section('content')
@@ -87,18 +87,8 @@
         <div style="display:flex;flex-direction:column;">
 
             <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;border-bottom:1px solid var(--border);">
-                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">Gmail Label</span>
-                <span style="font-size:0.75rem;color:var(--accent);">{{ $campaign->gmail_label_name ?? '—' }}</span>
-            </div>
-
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;border-bottom:1px solid var(--border);">
-                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">🌐 Domain</span>
-                <span style="font-size:0.75rem;color:var(--accent);">{{ $campaign->domain ?? '—' }}</span>
-            </div>
-
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;border-bottom:1px solid var(--border);">
-                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">👤 Personal Initial</span>
-                <span style="font-size:0.75rem;">{{ $campaign->personalInitialTemplate?->name ?? '—' }}</span>
+                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">🌐 Domain / Offer</span>
+                <span style="font-size:0.75rem;color:var(--text);">{{ $campaign->domain ?? '—' }}</span>
             </div>
 
             <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;border-bottom:1px solid var(--border);">
@@ -106,14 +96,9 @@
                 <span style="font-size:0.75rem;">{{ $campaign->companyInitialTemplate?->name ?? '—' }}</span>
             </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;border-bottom:1px solid var(--border);">
-                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">👤 Personal Follow-ups</span>
-                <span style="font-size:0.75rem;color:var(--blue);">{{ $campaign->personalFollowupSequences->count() }} sequences</span>
-            </div>
-
             <div style="display:flex;justify-content:space-between;align-items:center;padding:0.65rem 0;">
-                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">🏢 Company Follow-ups</span>
-                <span style="font-size:0.75rem;color:var(--yellow);">{{ $campaign->companyFollowupSequences->count() }} sequences</span>
+                <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">🏢 Follow-ups</span>
+                <span style="font-size:0.75rem;color:var(--yellow);">Auto from saved company follow-up templates</span>
             </div>
 
         </div>
@@ -192,13 +177,8 @@
                     <tr>
                         <td style="font-size:0.75rem;">{{ $recipient->email }}</td>
                         <td>
-                            @if($recipient->personalization_type === 'first_name')
-                                <span style="font-size:0.72rem;">{{ $recipient->first_name }}</span>
-                                <span class="badge badge-blue" style="margin-left:0.3rem;">👤 first name</span>
-                            @else
-                                <span style="font-size:0.72rem;">{{ $recipient->company_name }} Team</span>
-                                <span class="badge badge-yellow" style="margin-left:0.3rem;">🏢 company</span>
-                            @endif
+                            <span style="font-size:0.72rem;">{{ $recipient->company_name ?: $recipient->first_name }}</span>
+                            <span class="badge badge-yellow" style="margin-left:0.3rem;">🏢 company</span>
                         </td>
 
                         <td>
@@ -249,152 +229,28 @@
 </div>
 @endif
 
-{{-- ============================================================ --}}
-{{-- CAMPAIGN WEBSITES — completely separate from recipients      --}}
-{{-- ============================================================ --}}
-@if($campaign->websites->count())
-<div class="card" style="margin-top:1.5rem;">
-    <div class="card-header">
-        <div>
-            <div class="card-title">🔗 Campaign Websites</div>
-            <div class="card-sub">{{ $campaign->websites->count() }} URL(s) saved to this campaign — click to open individually or blast all at once</div>
-        </div>
-        <button class="btn btn-primary" style="padding:0.4rem 0.875rem;font-size:0.68rem;" onclick="openAllWebsites()">
-            🚀 Open All in Tabs
-        </button>
-    </div>
 
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th style="width:40px;">#</th>
-                    <th>URL</th>
-                    <th style="width:90px;text-align:center;">Open</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($campaign->websites as $i => $site)
-                <tr>
-                    <td style="font-size:0.65rem;color:var(--muted);">{{ $i + 1 }}</td>
-                    <td style="font-size:0.75rem;max-width:500px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                        {{ $site->url }}
-                    </td>
-                    <td style="text-align:center;">
-                        <a href="{{ $site->url }}"
-                           target="_blank"
-                           rel="noopener noreferrer"
-                           class="btn btn-ghost"
-                           style="padding:0.3rem 0.65rem;font-size:0.65rem;">
-                            Open ↗
-                        </a>
-                    </td>
-                </tr>
-                @endforeach
-            </tbody>
-        </table>
-    </div>
-</div>
-@endif
 
 {{-- Follow-up Modal --}}
 <div class="modal-overlay" id="followupModal">
     <div class="modal">
         <button class="modal-close" onclick="document.getElementById('followupModal').classList.remove('open')">✕</button>
         <div class="modal-title">🔁 Create Follow-up Drafts</div>
-        <div class="modal-sub">Next sequence for {{ $statusCounts['sent'] ?? 0 }} sent recipients — auto picks personal or company per recipient</div>
+        <div class="modal-sub">Creates the next follow-up for sent recipients. Follow-up templates are picked automatically from your saved company follow-up templates (in order).</div>
 
-        @php
-            $needsPrice = $campaign->followupSequences
-                ->filter(fn($s) => $s->template?->has_price)
-                ->isNotEmpty();
-        @endphp
-
-        <div style="padding:0.75rem 1rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;margin-bottom:1rem;">
-            <div style="font-size:0.65rem;color:var(--muted);margin-bottom:0.5rem;text-transform:uppercase;letter-spacing:0.08em;">Sequences configured:</div>
-            <div style="display:flex;gap:2rem;">
-                <div>
-                    <div style="font-size:0.65rem;color:var(--blue);margin-bottom:0.35rem;">👤 Personal</div>
-                    @forelse($campaign->personalFollowupSequences as $seq)
-                        <div style="font-size:0.68rem;color:var(--muted);">{{ $seq->sequence }}. {{ $seq->template->name }}</div>
-                    @empty
-                        <div style="font-size:0.65rem;color:var(--muted);">None set</div>
-                    @endforelse
-                </div>
-                <div>
-                    <div style="font-size:0.65rem;color:var(--yellow);margin-bottom:0.35rem;">🏢 Company</div>
-                    @forelse($campaign->companyFollowupSequences as $seq)
-                        <div style="font-size:0.68rem;color:var(--muted);">{{ $seq->sequence }}. {{ $seq->template->name }}</div>
-                    @empty
-                        <div style="font-size:0.65rem;color:var(--muted);">None set</div>
-                    @endforelse
-                </div>
-            </div>
+        <div style="padding:0.75rem 1rem;background:var(--accent-dim);border:1px solid rgba(74,222,128,0.15);border-radius:8px;margin-bottom:1rem;">
+            <div style="font-size:0.72rem;color:var(--accent);">✅ Auto-picks next company follow-up template. If a template includes <code style="color:var(--yellow);">@{{price}}</code>, enter price below.</div>
         </div>
 
-        @if($needsPrice)
-        <div style="padding:0.75rem 1rem;background:var(--yellow-dim);border:1px solid rgba(250,204,21,0.2);border-radius:8px;margin-bottom:1rem;">
-            <div style="font-size:0.72rem;color:var(--yellow);font-family:'Syne',sans-serif;font-weight:600;">💰 Price Required</div>
-            <div style="font-size:0.65rem;color:var(--muted);margin-top:0.2rem;">A follow-up template contains @{{price}} — set the price below</div>
-        </div>
         <div class="form-group">
-            <label class="form-label">Price For This Follow-up</label>
+            <label class="form-label">Price (optional, used only if template has @{{price}})</label>
             <input type="number" id="followupPrice" class="form-input" placeholder="e.g. 299" min="0" step="0.01">
         </div>
-        @else
-            <input type="hidden" id="followupPrice" value="">
-            <div style="padding:0.75rem 1rem;background:var(--accent-dim);border:1px solid rgba(74,222,128,0.15);border-radius:8px;margin-bottom:1rem;">
-                <div style="font-size:0.72rem;color:var(--accent);">✅ No price needed — ready to create follow-up drafts</div>
-            </div>
-        @endif
 
         <div style="display:flex;gap:0.75rem;justify-content:flex-end;margin-top:1.25rem;">
             <button type="button" class="btn btn-ghost" onclick="document.getElementById('followupModal').classList.remove('open')">Cancel</button>
             <button type="button" class="btn btn-primary" onclick="createFollowups()">Create Follow-up Drafts →</button>
         </div>
-    </div>
-</div>
-
-{{-- Mark Sent Modal --}}
-<div class="modal-overlay" id="markSentModal">
-    <div class="modal">
-        <button class="modal-close" onclick="document.getElementById('markSentModal').classList.remove('open')">✕</button>
-        <div class="modal-title">✅ Mark Drafts as Sent</div>
-        <div class="modal-sub">Select recipients you have manually sent from Gmail</div>
-
-        <form action="{{ route('campaigns.recipients.mark-sent', $campaign->id) }}" method="POST">
-            @csrf
-
-            <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;">
-                <button type="button" class="btn btn-ghost" style="padding:0.35rem 0.75rem;font-size:0.65rem;" onclick="selectAllSent(true)">✅ Select All</button>
-                <button type="button" class="btn btn-ghost" style="padding:0.35rem 0.75rem;font-size:0.65rem;" onclick="selectAllSent(false)">✕ Deselect All</button>
-                <span style="font-size:0.65rem;color:var(--muted);align-self:center;margin-left:auto;">
-                    {{ $campaign->recipients()->where('status','draft_created')->count() }} drafts ready
-                </span>
-            </div>
-
-            <div style="max-height:320px;overflow-y:auto;margin-bottom:1rem;border:1px solid var(--border);border-radius:8px;">
-                @forelse($campaign->recipients()->where('status','draft_created')->get() as $r)
-                <label style="display:flex;align-items:center;gap:0.75rem;padding:0.65rem 0.875rem;border-bottom:1px solid var(--border);cursor:pointer;transition:background 0.1s;">
-                    <input type="checkbox" name="recipient_ids[]" value="{{ $r->id }}" class="sent-checkbox" style="accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;">
-                    <div style="flex:1;min-width:0;">
-                        <div style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $r->email }}</div>
-                        <div style="font-size:0.62rem;color:var(--muted);margin-top:0.1rem;">
-                            {{ $r->first_name }} · {{ $r->company_name }} ·
-                            <span style="color:var(--blue);">{{ $r->gmailAccount->email }}</span>
-                        </div>
-                    </div>
-                </label>
-                @empty
-                <div style="padding:1.5rem;text-align:center;font-size:0.75rem;color:var(--muted);">No draft recipients found</div>
-                @endforelse
-            </div>
-
-            <div style="display:flex;gap:0.75rem;justify-content:flex-end;">
-                <button type="button" class="btn btn-ghost" onclick="document.getElementById('markSentModal').classList.remove('open')">Cancel</button>
-                <button type="submit" class="btn btn-primary">Mark as Sent →</button>
-            </div>
-        </form>
     </div>
 </div>
 
@@ -420,7 +276,6 @@
 <script>
 const CAMPAIGN_ID       = {{ $campaign->id }};
 const CSRF_TOKEN        = '{{ csrf_token() }}';
-const CAMPAIGN_WEBSITES = @json($campaign->websites->pluck('url'));
 let   timerHandle       = null;
 
 // ============================================================
@@ -463,15 +318,6 @@ function reloadPage() {
 }
 
 // ============================================================
-// OPEN ALL CAMPAIGN WEBSITES
-// ============================================================
-function openAllWebsites() {
-    if (!CAMPAIGN_WEBSITES.length) return;
-    if (!confirm(`Open all ${CAMPAIGN_WEBSITES.length} website(s) in new tabs?`)) return;
-    CAMPAIGN_WEBSITES.forEach(url => window.open(url, '_blank', 'noopener,noreferrer'));
-}
-
-// ============================================================
 // SLEEP HELPER
 // ============================================================
 function sleep(ms) {
@@ -479,206 +325,112 @@ function sleep(ms) {
 }
 
 // ============================================================
-// CREATE DRAFTS — resilient, resumable, paced
+// QUEUE-DRIVEN DRAFT & FOLLOW-UP CREATION
 // ============================================================
-async function createDrafts() {
-    const totalPending = {{ $statusCounts['pending'] }};
-    if (!confirm(`Create drafts for all ${totalPending} pending recipients? This may take a while for large lists — you can leave the tab open in the background.`)) return;
-
-    let totalCreated      = 0;
-    let totalFailed       = 0;
-    let consecutiveErrors = 0;
-    let pacingDelay        = 500; // ms between batches, grows if rate-limited
-
-    showLoading('⚡ Creating Drafts...');
+async function pollCampaignProgress(mode, initial) {
+    let lastChange = Date.now();
+    let lastSignature = '';
+    let polls = 0;
 
     while (true) {
-        let data;
-
-        try {
-            const res = await fetch(`/campaigns/${CAMPAIGN_ID}/recipients/drafts-batch`, {
-                method:  'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': CSRF_TOKEN,
-                    'Accept':       'application/json',
-                },
-                body: JSON.stringify({}),
-            });
-
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            data = await res.json();
-            consecutiveErrors = 0;
-        } catch (err) {
-            console.error('Network/server error on drafts batch:', err);
-            consecutiveErrors++;
-
-            if (consecutiveErrors >= 6) {
-                hideLoading();
-                showToast(`❌ Stopped after repeated errors.<br>✅ <strong>${totalCreated}</strong> drafts created so far.<br>Click "Create Drafts" again to resume — it picks up exactly where it left off.`);
-                return;
-            }
-
-            updateLoadingStatus(`⚠️ Connection hiccup, retrying (attempt ${consecutiveErrors})…`);
-            await sleep(Math.min(3000 * consecutiveErrors, 15000));
-            continue;
+        const res = await fetch(`/campaigns/${CAMPAIGN_ID}/jobs/progress`, {headers:{'Accept':'application/json'}});
+        const data = await res.json();
+        polls++;
+        const signature = `${data.pending}|${data.draft_created}|${data.followups_done}`;
+        if (signature !== lastSignature) {
+            lastSignature = signature;
+            lastChange = Date.now();
         }
 
-        if (!data.success) {
-            consecutiveErrors++;
-            if (consecutiveErrors >= 6) {
-                hideLoading();
-                showToast(`❌ Stopped after repeated server errors.<br>✅ <strong>${totalCreated}</strong> created so far.<br>Click "Create Drafts" again to resume.`);
-                return;
-            }
-            await sleep(3000);
-            continue;
-        }
+        const pct = mode === 'drafts'
+            ? (initial > 0 ? Math.round(((initial - data.pending) / initial) * 100) : 100)
+            : (data.followups_target > 0 ? Math.min(100, Math.round((data.followups_done / data.followups_target) * 100)) : 100);
 
-        totalCreated += data.created || 0;
-        totalFailed  += data.failed  || 0;
-
-        const processed = totalCreated + totalFailed;
-        const pct        = totalPending > 0 ? Math.round((processed / totalPending) * 100) : 100;
-
-        updateLoadingStatus(
-            `✅ ${totalCreated} done · ❌ ${totalFailed} failed · ⏳ ${data.remaining ?? 0} remaining`,
-            pct
-        );
-
-        if (data.done) break;
-
-        // If the server flagged a rate-limit signal from Gmail, back off harder.
-        if (data.rate_limited) {
-            pacingDelay = Math.min(pacingDelay * 2, 8000);
-            updateLoadingStatus(`⚠️ Gmail is rate-limiting — slowing down (waiting ${Math.round(pacingDelay/1000)}s)…`, pct);
+        if (mode === 'drafts') {
+            updateLoadingStatus(
+                `✅ ${data.draft_created} drafts done · ⏳ ${data.pending} pending · ⚠️ ${data.draft_errors} errors · ${data.pending_jobs} queued`,
+                pct
+            );
         } else {
-            pacingDelay = Math.max(500, pacingDelay * 0.9); // ease back down over time
+            updateLoadingStatus(
+                `✅ ${data.followups_done} / ${data.followups_target} follow-ups done · ${data.pending_jobs} queued`,
+                pct
+            );
         }
 
-        await sleep(pacingDelay);
+        const finished = mode === 'drafts'
+            ? data.pending === 0
+            : (data.followups_target === 0 || data.followups_done >= data.followups_target) && data.pending_jobs === 0;
+
+        if (finished) {
+            hideLoading();
+            showToast(mode === 'drafts'
+                ? `✅ Draft job finished. ${data.draft_created} drafts created${data.draft_errors ? `, ${data.draft_errors} with errors` : ''}.`
+                : `✅ Follow-up job finished. ${data.followups_done} follow-up drafts created.`);
+            setTimeout(() => location.reload(), 1200);
+            return;
+        }
+
+        if (polls === 10 && Date.now() - lastChange < 5000 && data.pending_jobs > 0) {
+            showToast('⏳ Queue is processing. Make sure two queue worker processes are running via Supervisor (php artisan queue:work database --queue=default --tries=3 --timeout=90).');
+        }
+
+        await sleep(2500);
     }
-
-    hideLoading();
-
-    let msg = `✅ <strong>${totalCreated}</strong> drafts created in Gmail!`;
-    if (totalFailed > 0) msg += `<br>⚠️ <strong>${totalFailed}</strong> failed.`;
-    showToast(msg);
 }
 
-// ============================================================
-// CREATE FOLLOW-UPS — resilient, resumable, paced
-// ============================================================
+async function createDrafts() {
+    const totalPending = {{ $statusCounts['pending'] }};
+    if (!confirm(`Queue draft creation for all ${totalPending} pending recipients? Work continues in the background.`)) return;
+
+    showLoading('⚡ Queueing Drafts...');
+    try {
+        const res = await fetch(`/campaigns/${CAMPAIGN_ID}/jobs/drafts`, {
+            method: 'POST',
+            headers: {'Content-Type':'application/json','X-CSRF-TOKEN':CSRF_TOKEN,'Accept':'application/json'},
+            body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!data.success) {
+            hideLoading();
+            showToast(`❌ ${data.error || 'Could not queue drafts.'}`);
+            return;
+        }
+        updateLoadingStatus(`⚡ Dispatched ${data.dispatched} draft job(s) to the queue…`);
+        await pollCampaignProgress('drafts', Math.max(totalPending, data.dispatched));
+    } catch (err) {
+        hideLoading();
+        console.error(err);
+        showToast('❌ Failed to queue draft jobs. Check your connection and try again.');
+    }
+}
+
 async function createFollowups() {
     const priceEl = document.getElementById('followupPrice');
     const price   = priceEl ? priceEl.value.trim() : '';
-
-    if (priceEl && priceEl.type === 'number' && !price) {
-        priceEl.focus();
-        priceEl.style.borderColor = 'var(--red)';
-        return;
-    }
-
+    if (priceEl) priceEl.style.borderColor = '';
     document.getElementById('followupModal').classList.remove('open');
 
-    const totalSent = {{ $statusCounts['sent'] ?? 0 }};
-
-    let totalCreated      = 0;
-    let totalSkipped      = 0;
-    let totalFailed       = 0;
-    let totalMaxed        = 0;
-    let offset             = 0;
-    let consecutiveErrors = 0;
-    let pacingDelay        = 500;
-
-    // Resume from a previous run in this browser, if one exists for this campaign
-    const resumeKey = `followup_offset_${CAMPAIGN_ID}`;
-    const saved = sessionStorage.getItem(resumeKey);
-    if (saved) offset = parseInt(saved, 10) || 0;
-
-    showLoading('🔁 Creating Follow-up Drafts...');
-
-    while (true) {
-        let data;
-
-        try {
-            const res = await fetch(`/campaigns/${CAMPAIGN_ID}/recipients/followups-batch`, {
-                method:  'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': CSRF_TOKEN,
-                    'Accept':       'application/json',
-                },
-                body: JSON.stringify({ offset, price }),
-            });
-
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            data = await res.json();
-            consecutiveErrors = 0;
-        } catch (err) {
-            console.error('Network/server error on followups batch:', err);
-            consecutiveErrors++;
-
-            if (consecutiveErrors >= 6) {
-                hideLoading();
-                showToast(`❌ Stopped after repeated errors.<br>✅ <strong>${totalCreated}</strong> follow-ups created so far.<br>Click "Create Follow-ups" again to resume.`);
-                return;
-            }
-
-            updateLoadingStatus(`⚠️ Connection hiccup, retrying (attempt ${consecutiveErrors})…`);
-            await sleep(Math.min(3000 * consecutiveErrors, 15000));
-            continue;
-        }
-
+    showLoading('🔁 Queueing Follow-up Drafts...');
+    try {
+        const res = await fetch(`/campaigns/${CAMPAIGN_ID}/jobs/followups`, {
+            method: 'POST',
+            headers: {'Content-Type':'application/json','X-CSRF-TOKEN':CSRF_TOKEN,'Accept':'application/json'},
+            body: JSON.stringify({price}),
+        });
+        const data = await res.json();
         if (!data.success) {
-            consecutiveErrors++;
-            if (consecutiveErrors >= 6) {
-                hideLoading();
-                showToast(`❌ Stopped after repeated server errors.<br>✅ <strong>${totalCreated}</strong> created so far.<br>Click "Create Follow-ups" again to resume.`);
-                return;
-            }
-            await sleep(3000);
-            continue;
+            hideLoading();
+            showToast(`❌ ${data.error || 'Could not queue follow-ups.'}`);
+            return;
         }
-
-        totalCreated += data.created || 0;
-        totalSkipped += data.skipped || 0;
-        totalFailed  += data.failed  || 0;
-        totalMaxed   += data.maxed   || 0;
-        offset        = data.next_offset;
-
-        sessionStorage.setItem(resumeKey, offset);
-
-        const processed = offset;
-        const pct         = totalSent > 0 ? Math.round((processed / totalSent) * 100) : 100;
-
-        updateLoadingStatus(
-            `✅ ${totalCreated} done · ⏳ ${data.remaining ?? 0} remaining`,
-            pct
-        );
-
-        if (data.done) {
-            sessionStorage.removeItem(resumeKey);
-            break;
-        }
-
-        if (data.rate_limited) {
-            pacingDelay = Math.min(pacingDelay * 2, 8000);
-            updateLoadingStatus(`⚠️ Gmail is rate-limiting — slowing down (waiting ${Math.round(pacingDelay/1000)}s)…`, pct);
-        } else {
-            pacingDelay = Math.max(500, pacingDelay * 0.9);
-        }
-
-        await sleep(pacingDelay);
+        updateLoadingStatus(`🔁 Dispatched ${data.dispatched} follow-up job(s) to the queue…`);
+        await pollCampaignProgress('followups', data.dispatched);
+    } catch (err) {
+        hideLoading();
+        console.error(err);
+        showToast('❌ Failed to queue follow-up jobs. Check your connection and try again.');
     }
-
-    hideLoading();
-
-    let msg = `✅ <strong>${totalCreated}</strong> follow-up drafts created!`;
-    if (totalMaxed   > 0) msg += `<br>ℹ️ <strong>${totalMaxed}</strong> completed all sequences.`;
-    if (totalSkipped > 0) msg += `<br>⚠️ <strong>${totalSkipped}</strong> skipped.`;
-    if (totalFailed  > 0) msg += `<br>❌ <strong>${totalFailed}</strong> failed.`;
-    showToast(msg);
 }
 
 // ============================================================

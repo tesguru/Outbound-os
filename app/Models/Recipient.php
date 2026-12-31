@@ -15,6 +15,7 @@ class Recipient extends Model
         'personalization_type',
         'thread_id',
         'message_id',
+        'draft_id',
         'status',
         'is_bounced',
     ];

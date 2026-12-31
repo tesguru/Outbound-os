@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
-use App\Models\CampaignFollowupSequence;
 use App\Models\CampaignWebsite;
 use App\Models\Followup;
 use App\Models\GmailAccount;
@@ -35,6 +34,11 @@ class RecipientController extends Controller
 
         $leadLists = $savedLeads->groupBy(fn($l) => $l->list_name ?: 'No list');
 
+        // If campaign was just created with leads, send user straight to analyse/split.
+        if (session()->has('analysed_recipients_' . $campaignId) && $campaign->recipients()->count() === 0) {
+            return redirect()->route('campaigns.recipients.analyse', $campaignId);
+        }
+
         return view('recipients.paste', compact('campaign', 'savedLeads', 'leadLists'));
     }
 
@@ -47,6 +51,29 @@ class RecipientController extends Controller
                             ->where('user_id', Auth::id())
                             ->with('gmailAccounts')
                             ->firstOrFail();
+
+        if ($request->isMethod('get')) {
+            $analysed = session('analysed_recipients_' . $campaignId, []);
+            if (empty($analysed)) {
+                return redirect()->route('campaigns.recipients.paste', $campaignId)
+                                 ->with('error', '⚠️ No recipients to review. Paste leads first.');
+            }
+
+            $templates                 = Template::where('user_id', Auth::id())->get();
+            $personalInitialTemplates  = $templates->where('type', 'personal')->where('category', 'initial');
+            $personalFollowupTemplates = $templates->where('type', 'personal')->where('category', 'followup');
+            $companyInitialTemplates   = $templates->where('type', 'company')->where('category', 'initial');
+            $companyFollowupTemplates  = $templates->where('type', 'company')->where('category', 'followup');
+
+            return view('recipients.analyse', compact(
+                'campaign',
+                'analysed',
+                'personalInitialTemplates',
+                'personalFollowupTemplates',
+                'companyInitialTemplates',
+                'companyFollowupTemplates'
+            ));
+        }
 
         $request->validate(['emails' => 'required|string']);
 
@@ -68,29 +95,32 @@ class RecipientController extends Controller
                              ->with('error', '⚠️ No valid or new emails found after cleaning.');
         }
 
-        $gmailAccount = $campaign->gmailAccounts->first();
-        $gmailService = new GmailService($gmailAccount);
+        $maxPerAccount = 25;
+        $maxRecipients = max(0, $campaign->gmailAccounts->sum(fn($account) => min((int) $account->pivot->recipient_limit, $maxPerAccount)));
+        $availableSlots = max(0, $maxRecipients - $campaign->recipients()->count());
+        $totalLeads = count($emails);
+
+        if ($availableSlots <= 0) {
+            return redirect()->route('campaigns.recipients.paste', $campaignId)
+                             ->with('error', "⚠️ This campaign has no available sending capacity. Each Gmail account can take up to {$maxPerAccount} recipients. Add more Gmail accounts or create a new campaign.");
+        }
+
+        if ($totalLeads > $availableSlots) {
+            $needed = $totalLeads - $availableSlots;
+            $accountsNeeded = (int) ceil($needed / $maxPerAccount);
+            return redirect()->route('campaigns.recipients.paste', $campaignId)
+                             ->with('error', "⚠️ {$totalLeads} leads detected, but only {$availableSlots} slot(s) available across connected Gmail accounts (max {$maxPerAccount} per account). Connect at least {$accountsNeeded} more Gmail account(s) or reduce recipients before continuing.");
+        }
 
         $analysed = [];
         foreach ($emails as $email) {
-            $realName  = $gmailService->getContactName($email);
             $extracted = GmailService::extractNamesFromEmail($email);
-
-            $companyName = $extracted['company_name'];
-            $firstName   = null;
-
-            if ($realName) {
-                $parts     = explode(' ', trim($realName));
-                $firstName = ucfirst(strtolower($parts[0]));
-            } else {
-                $firstName = $extracted['first_name'];
-            }
 
             $analysed[] = [
                 'email'        => $email,
-                'first_name'   => $firstName,
-                'company_name' => $companyName,
-                'real_name'    => $realName,
+                'first_name'   => $extracted['first_name'],
+                'company_name' => $extracted['company_name'],
+                'real_name'    => null,
                 'use_type'     => $campaign->template_type === 'personal' ? 'first_name' : 'company_name',
             ];
         }
@@ -151,70 +181,69 @@ class RecipientController extends Controller
         $request->validate([
             'first_names'                  => 'required|array',
             'company_names'                => 'required|array',
-            'use_types'                    => 'required|array',
-            'account_splits'               => 'required|array',
-            'personal_initial_template_id' => 'nullable|exists:templates,id',
+            'use_types'                    => 'nullable|array',
+            'account_splits'               => 'nullable|array',
+            'account_splits.*'             => 'nullable|integer|min:0|max:25',
             'company_initial_template_id'  => 'nullable|exists:templates,id',
         ]);
 
         $campaign->update([
-            'personal_initial_template_id' => $request->personal_initial_template_id,
             'company_initial_template_id'  => $request->company_initial_template_id,
+            'personal_initial_template_id' => null,
+            'template_type'                => 'company',
         ]);
 
-        // ── Save personal followup sequences ──
-        if ($request->has('personal_followup_sequences')) {
-            CampaignFollowupSequence::where('campaign_id', $campaignId)
-                                    ->where('type', 'personal')
-                                    ->delete();
+        // ── Assign recipients to accounts: use submitted splits, or auto-split ──
+        $maxPerAccount = 25;
+        $accountSplits = $request->input('account_splits', []);
+        $hasSplits = is_array($accountSplits) && collect($accountSplits)->sum(fn($v) => (int) $v) > 0;
 
-            foreach ($request->personal_followup_sequences as $seq => $templateId) {
-                if ($templateId) {
-                    CampaignFollowupSequence::create([
-                        'campaign_id' => $campaignId,
-                        'template_id' => $templateId,
-                        'type'        => 'personal',
-                        'sequence'    => $seq + 1,
-                    ]);
-                }
+        if (!$hasSplits) {
+            $accountSplits = [];
+            $remaining = count($analysed);
+            foreach ($campaign->gmailAccounts as $account) {
+                if ($remaining <= 0) break;
+                $limit = min((int) $account->pivot->recipient_limit, $maxPerAccount);
+                $take = min($limit, $remaining);
+                $accountSplits[$account->id] = $take;
+                $remaining -= $take;
             }
         }
 
-        // ── Save company followup sequences ──
-        if ($request->has('company_followup_sequences')) {
-            CampaignFollowupSequence::where('campaign_id', $campaignId)
-                                    ->where('type', 'company')
-                                    ->delete();
+        $assignments = [];
+        $index = 0;
+        $overLimitAccounts = [];
 
-            foreach ($request->company_followup_sequences as $seq => $templateId) {
-                if ($templateId) {
-                    CampaignFollowupSequence::create([
-                        'campaign_id' => $campaignId,
-                        'template_id' => $templateId,
-                        'type'        => 'company',
-                        'sequence'    => $seq + 1,
-                    ]);
-                }
-            }
-        }
-
-        // ── Assign recipients to accounts based on splits ──
-        $accountSplits = $request->account_splits;
-        $assignments   = [];
-        $index         = 0;
-
-        Log::info('Confirm: account splits received', [
+        Log::info('Confirm: account splits used', [
             'splits'         => $accountSplits,
             'total_analysed' => count($analysed),
+            'auto'           => !$hasSplits,
         ]);
 
         foreach ($accountSplits as $accountId => $count) {
-            for ($i = 0; $i < (int) $count; $i++) {
+            $count = (int) $count;
+            if ($count > $maxPerAccount) {
+                $overLimitAccounts[] = $accountId;
+                $count = $maxPerAccount;
+            }
+            for ($i = 0; $i < $count; $i++) {
                 if (isset($analysed[$index])) {
-                    $assignments[$index] = $accountId;
+                    $assignments[$index] = (int) $accountId;
                     $index++;
                 }
             }
+        }
+
+        if (!empty($overLimitAccounts)) {
+            return redirect()->route('campaigns.recipients.analyse', $campaignId)
+                             ->with('error', "⚠️ Each Gmail account can take up to {$maxPerAccount} recipients per campaign. Please reduce the split for the highlighted accounts.");
+        }
+
+        $overflow = count($analysed) - count($assignments);
+        if ($overflow > 0) {
+            $accountsNeeded = (int) ceil($overflow / $maxPerAccount);
+            return redirect()->route('campaigns.recipients.analyse', $campaignId)
+                             ->with('error', "⚠️ {$overflow} recipient(s) are not assigned. Each Gmail account can take up to {$maxPerAccount} recipients. Connect {$accountsNeeded} more Gmail account(s) or reduce recipients.");
         }
 
         Log::info('Confirm: assignments built', [
@@ -227,7 +256,9 @@ class RecipientController extends Controller
 
         foreach ($analysed as $idx => $recipient) {
             $accountId = $assignments[$idx] ?? null;
-            $useType   = $request->use_types[$idx] ?? 'personal';
+            $useType = $request->input("use_types.$idx", 'company');
+            $useType = $useType === 'personal' ? 'personal' : 'company';
+            $personalizationType = $useType === 'personal' ? 'first_name' : 'company_name';
 
             if (!$accountId) {
                 Log::warning('Confirm: no account assigned for recipient', [
@@ -238,13 +269,16 @@ class RecipientController extends Controller
                 continue;
             }
 
+            $firstName = trim((string)($request->first_names[$idx] ?? $recipient['first_name'] ?? ''));
+            $companyName = trim((string)($request->company_names[$idx] ?? $recipient['company_name'] ?? ''));
+
             Recipient::create([
                 'campaign_id'          => $campaignId,
                 'gmail_account_id'     => $accountId,
                 'email'                => $recipient['email'],
-                'first_name'           => $request->first_names[$idx]   ?? $recipient['first_name'],
-                'company_name'         => $request->company_names[$idx] ?? $recipient['company_name'],
-                'personalization_type' => $useType === 'personal' ? 'first_name' : 'company_name',
+                'first_name'           => $firstName,
+                'company_name'         => $companyName,
+                'personalization_type' => $personalizationType,
                 'status'               => 'pending',
                 'is_bounced'           => false,
             ]);
@@ -256,8 +290,8 @@ class RecipientController extends Controller
             ]);
 
             $lead->fill([
-                'first_name'         => $request->first_names[$idx]   ?? $recipient['first_name'] ?? $lead->first_name,
-                'company_name'       => $request->company_names[$idx] ?? $recipient['company_name'] ?? $lead->company_name,
+                'first_name'         => $firstName ?: ($lead->first_name ?? ''),
+                'company_name'       => $companyName ?: ($lead->company_name ?? ''),
                 'domain'             => $campaign->domain ?: $lead->domain,
                 'source_campaign_id' => $campaignId,
                 'status'             => $lead->exists ? $lead->status : 'saved',
@@ -319,15 +353,49 @@ public function createDraftsBatch(Request $request, $campaignId)
 
     foreach ($pendingRecipients as $recipient) {
         try {
-            $template = $recipient->personalization_type === 'first_name'
-                        ? $campaign->personalInitialTemplate
-                        : $campaign->companyInitialTemplate;
+            $usePersonal = ($recipient->personalization_type === 'first_name');
+            $template = null;
+
+            if ($usePersonal) {
+                $template = $campaign->personalInitialTemplate;
+                if (!$template) {
+                    $template = Template::where('user_id', Auth::id())
+                        ->where('type', 'personal')
+                        ->where('category', 'initial')
+                        ->orderBy('created_at', 'desc')
+                        ->first();
+                }
+            }
 
             if (!$template) {
-                Log::warning('Draft batch: no template found', [
-                    'recipient'            => $recipient->email,
+                $template = $campaign->companyInitialTemplate;
+                if (!$template) {
+                    $template = Template::where('user_id', Auth::id())
+                        ->where('type', 'company')
+                        ->where('category', 'initial')
+                        ->orderBy('created_at', 'desc')
+                        ->first();
+                }
+            }
+
+            if (!$template) {
+                Log::warning('Draft batch: no initial template found', [
+                    'recipient' => $recipient->email,
                     'personalization_type' => $recipient->personalization_type,
                 ]);
+                $failed++;
+                continue;
+            }
+
+            // Anti-spam guard: max 25 emails drafted/sent per Gmail account per campaign.
+            $accountSentOrDrafted = Recipient::where('campaign_id', $campaignId)
+                ->where('gmail_account_id', $recipient->gmail_account_id)
+                ->whereIn('status', ['draft_created', 'sent', 'replied'])
+                ->count();
+            $accountFollowups = Followup::where('campaign_id', $campaignId)
+                ->whereHas('recipient', fn($q) => $q->where('gmail_account_id', $recipient->gmail_account_id))
+                ->count();
+            if (($accountSentOrDrafted + $accountFollowups) >= 25) {
                 $failed++;
                 continue;
             }
@@ -364,6 +432,7 @@ public function createDraftsBatch(Request $request, $campaignId)
                     'status'     => 'draft_created',
                     'thread_id'  => $result['thread_id'],
                     'message_id' => $result['message_id'],
+                    'draft_id'   => $result['draft_id'] ?? null,
                 ]);
 
                 if ($campaign->gmail_label_name) {
@@ -444,24 +513,53 @@ public function createFollowupsBatch(Request $request, $campaignId)
 
     $campaign = Campaign::where('id', $campaignId)
                         ->where('user_id', Auth::id())
-                        ->with(['followupSequences.template'])
+                        ->with([])
                         ->firstOrFail();
 
     $price     = $input['price'] ?? null;
     $batchSize = 5;
     $offset    = (int) ($input['offset'] ?? 0);
 
-    $sentRecipients = Recipient::where('campaign_id', $campaignId)
-                               ->where('status', 'sent')
-                               ->whereNotNull('thread_id')
-                               ->skip($offset)
-                               ->take($batchSize)
-                               ->get();
+    $templates = Template::where('user_id', Auth::id())
+        ->where('type', 'company')
+        ->where('category', 'followup')
+        ->orderBy('created_at', 'asc')
+        ->get();
+    $followupTemplateCount = $templates->count();
+    if ($followupTemplateCount === 0) {
+        return response()->json([
+            'success' => false,
+            'error' => 'No company follow-up templates found. Create a company follow-up template first.',
+        ], 422);
+    }
 
-    $totalSent = Recipient::where('campaign_id', $campaignId)
-                           ->where('status', 'sent')
-                           ->whereNotNull('thread_id')
-                           ->count();
+    // Before moving to next follow-up, prioritize recipients missing earlier follow-ups.
+    $base = Recipient::where('campaign_id', $campaignId)
+        ->whereIn('status', ['draft_created', 'sent'])
+        ->whereNotNull('thread_id')
+        ->withCount(['followups as followups_count' => function ($q) use ($campaignId) {
+            $q->where('campaign_id', $campaignId);
+        }]);
+
+    $totalSent = (clone $base)->count();
+
+    $sentRecipients = (clone $base)
+        ->having('followups_count', '<', $followupTemplateCount)
+        ->orderBy('followups_count', 'asc')
+        ->orderBy('id', 'asc')
+        ->skip($offset)
+        ->take($batchSize)
+        ->get();
+
+    // Backward-compatible: if offset paging skipped some, also catch any remaining missing.
+    if ($sentRecipients->isEmpty() && $offset > 0) {
+        $sentRecipients = (clone $base)
+            ->having('followups_count', '<', $followupTemplateCount)
+            ->orderBy('followups_count', 'asc')
+            ->orderBy('id', 'asc')
+            ->take($batchSize)
+            ->get();
+    }
 
     if ($sentRecipients->isEmpty()) {
         return response()->json([
@@ -487,20 +585,27 @@ public function createFollowupsBatch(Request $request, $campaignId)
                                     ->where('recipient_id', $recipient->id)
                                     ->count();
             $nextSequence = $doneCount + 1;
-            $sequenceType = $recipient->personalization_type === 'first_name' ? 'personal' : 'company';
 
-            $sequenceEntry = CampaignFollowupSequence::where('campaign_id', $campaignId)
-                                                      ->where('type', $sequenceType)
-                                                      ->where('sequence', $nextSequence)
-                                                      ->with('template')
-                                                      ->first();
-
-            if (!$sequenceEntry || !$sequenceEntry->template) {
-                $maxed++;
+            $alreadyExists = Followup::where('campaign_id', $campaignId)
+                ->where('recipient_id', $recipient->id)
+                ->where('sequence', $nextSequence)
+                ->exists();
+            if ($alreadyExists) {
+                $skipped++;
                 continue;
             }
 
-            $template = $sequenceEntry->template;
+            $template = Template::where('user_id', Auth::id())
+                ->where('type', 'company')
+                ->where('category', 'followup')
+                ->orderBy('created_at', 'asc')
+                ->skip($nextSequence - 1)
+                ->first();
+
+            if (!$template) {
+                $maxed++;
+                continue;
+            }
 
             $gmailAccount = GmailAccount::find($recipient->gmail_account_id);
 

@@ -1,0 +1,24 @@
+# Self-hosted Reacher email verification backend.
+# Run from the Laravel project root:
+#   REACHER_SECRET='change-me' docker compose -f docker/reacher-compose.yml up -d
+#
+# Outbound TCP port 25 from the VPS must be open for SMTP verification.
+
+services:
+  reacher:
+    image: reacherhq/backend:latest
+    container_name: reachdraft-reacher
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REACHER_PORT:-8085}:8080"
+    environment:
+      RCH__HTTP_HOST: "127.0.0.1"
+      RCH__HTTP_PORT: "8080"
+      RCH__HELLO_NAME: "${REACHER_HELLO_NAME:-localhost}"
+      RCH__FROM_EMAIL: "${REACHER_FROM_EMAIL:-hello@localhost}"
+      RCH__HEADER_SECRET: "${REACHER_SECRET:-}"
+      RCH__SMTP_TIMEOUT: "${REACHER_SMTP_TIMEOUT:-20}"
+    mem_limit: 256m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
