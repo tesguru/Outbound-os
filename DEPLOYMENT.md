@@ -69,6 +69,7 @@ Copy `.env.example` to `.env` and set at minimum:
 | `REACHER_SMTP_TIMEOUT` | `20` | Reacher SMTP timeout (seconds) |
 | `REACHER_TIMEOUT` | `25` | Laravel HTTP timeout (seconds) |
 | `REACHER_CONNECT_TIMEOUT` | `5` | Laravel HTTP connect timeout |
+| `REACHER_MIN_INTERVAL_MS` | `1000` | Minimum spacing between Reacher requests across all workers (reduces Gmail `421 too many connections`) |
 | `REACHER_MAX_EMAILS_PER_BATCH` | `5000` | Max unique emails per batch |
 | `REACHER_QUEUE` | `default` | Queue name for verification + campaign jobs |
 | `REACHER_WORKERS` | `2` | Worker count hint (Supervisor `numprocs=2`) |
@@ -268,7 +269,7 @@ supervisorctl reread && supervisorctl update && supervisorctl status
 2. `verification_batches` + `email_verifications` rows are created; one `VerifyEmailJob` is queued per unique address; the browser redirects immediately to the batch results page.
 3. `VerifyEmailJob` calls `ReacherService` (`POST /v0/check_email` with `x-reacher-secret`), stores documented fields in JSONB `raw_response` / `mx_records`, and refreshes batch counters.
 4. Only temporary failures (timeout / HTTP 5xx / 429 / connection errors) retry with backoff `10, 60, 300` seconds; permanent results never retry. `ShouldBeUnique` prevents duplicate jobs.
-5. Pause sets batch status `PAUSED`; pending jobs release themselves without burning retries. Resume re-dispatches only `verified_at IS NULL` rows.
+5. Pause sets batch status `PAUSED`; pending jobs release themselves without burning retries. Resume re-dispatches only `verified_at IS NULL` rows. **Retry unknown** (`POST /batches/{batch}/retry-unknown`) clears and re-queues only `UNKNOWN` / `BLOCKED` / `TIMEOUT` / `ERROR` rows; confirmed `VALID` / `INVALID` / `CATCH_ALL` results are never overwritten. `REACHER_MIN_INTERVAL_MS=1000` spaces requests across workers to reduce MX rate limiting.
 6. Browser polling hits `/batches/{batch}/results` every 2.5s only while a batch is active; no WebSockets.
 7. `UNKNOWN` is never `INVALID`; only documented Reacher `safe` results are `VALID`. SMTP verification cannot guarantee inbox delivery.
 
@@ -358,4 +359,6 @@ tail -20 ~/.reachdraft/socks5.log
 
 The response's `debug.smtp.verif_method.proxy` should be `"default"` and the Mac SOCKS5 log should show `CONNECT <mx-host>:25 OK`.
 
-**Caveat:** Reacher takes the Mac's public IP reputation. Some mail providers (notably Gmail and Proton) reject residential IPs at the SMTP banner with `421 service not available (connection refused, too many connections)`, or drop port 25 entirely; those addresses remain `UNKNOWN` (never `INVALID`). Switching the Mac to a cleaner network (e.g. mobile hotspot) or using an SMTP proxy / opening port 25 at Interserver fixes that without any further code changes.
+**Caveat:** Reacher takes the Mac's public IP reputation. Some mail providers (notably Gmail and Proton) reject residential IPs at the SMTP banner with `421 service not available (connection refused, too many connections)` or DNSBL blocks; those addresses remain `UNKNOWN` (never `INVALID`). With `REACHER_MIN_INTERVAL_MS=1000` the connection-refused/DNSBL rate drops sharply, and **Retry unknown** on the batch page re-checks only indeterminate rows. Switching the Mac to a cleaner network (e.g. mobile hotspot) helps further.
+
+**When Interserver opens outbound port 25 (expected ~1 month):** remove `RCH__PROXY__HOST` and `RCH__PROXY__PORT` from the Reacher container (recreate it in normal bridge mode from `docker/reacher-compose.yml`, or keep `--network=host` without those two env vars), then stop the Mac LaunchAgent with `launchctl unload ~/Library/LaunchAgents/com.reachdraft.mac-bridge.plist`. No Laravel changes or redeploy are needed; verification then runs directly from the VPS IP.

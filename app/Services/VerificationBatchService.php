@@ -73,6 +73,48 @@ class VerificationBatchService
             });
     }
 
+    /**
+     * Re-queue indeterminate results (UNKNOWN / BLOCKED / TIMEOUT / ERROR).
+     * Confirmed VALID / INVALID / CATCH_ALL results are never overwritten.
+     */
+    public function retryUnknown(VerificationBatch $batch): int
+    {
+        $count = 0;
+
+        $batch->verifications()
+            ->whereNotNull('verified_at')
+            ->whereIn('status', ['UNKNOWN', 'BLOCKED', 'TIMEOUT', 'ERROR'])
+            ->orderBy('id')
+            ->chunkById(250, function ($verifications) use (&$count) {
+                foreach ($verifications as $verification) {
+                    $verification->update([
+                        'status' => 'UNKNOWN',
+                        'mx_records' => null,
+                        'is_disposable' => false,
+                        'is_role_based' => false,
+                        'is_catch_all' => false,
+                        'smtp_response' => null,
+                        'verification_duration_ms' => null,
+                        'raw_response' => null,
+                        'verified_at' => null,
+                    ]);
+
+                    VerifyEmailJob::dispatch($verification->id);
+                    $count++;
+                }
+            });
+
+        if ($count > 0 && $batch->status !== VerificationBatch::STATUS_PAUSED) {
+            $batch->update([
+                'status' => VerificationBatch::STATUS_PROCESSING,
+                'completed_at' => null,
+            ]);
+            $this->refreshCounters($batch->fresh());
+        }
+
+        return $count;
+    }
+
     public function refreshCounters(VerificationBatch $batch): void
     {
         $counts = $batch->verifications()

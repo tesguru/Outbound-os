@@ -11,6 +11,10 @@ return [
     'timeout' => (int) env('REACHER_TIMEOUT', 25),
     'connect_timeout' => (int) env('REACHER_CONNECT_TIMEOUT', 5),
 
+    // Minimum spacing between verification requests across all workers (ms).
+    // Gentle on upstream MX servers and reduces "too many connections" replies.
+    'min_interval_ms' => (int) env('REACHER_MIN_INTERVAL_MS', 1000),
+
     // Max emails accepted per pasted verification batch.
     'max_emails_per_batch' => (int) env('REACHER_MAX_EMAILS_PER_BATCH', 5000),
 

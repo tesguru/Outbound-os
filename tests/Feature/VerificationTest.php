@@ -161,6 +161,36 @@ class VerificationTest extends TestCase
         $this->actingAs($other)->get('/batches/' . $batch->id)->assertNotFound();
     }
 
+    public function test_retry_unknown_only_requeues_indeterminate_results(): void
+    {
+        Queue::fake();
+        $user = $this->user();
+        $batch = app(VerificationBatchService::class)->createFromText(
+            $user->id,
+            "valid@example.com\nunknown@example.com\ntimeout@example.com\n"
+        );
+
+        $rows = $batch->verifications()->orderBy('id')->get();
+        $rows[0]->update(['status' => 'VALID', 'verified_at' => now()]);
+        $rows[1]->update(['status' => 'UNKNOWN', 'verified_at' => now(), 'smtp_response' => '421 too many connections']);
+        $rows[2]->update(['status' => 'TIMEOUT', 'verified_at' => now()]);
+        app(VerificationBatchService::class)->refreshCounters($batch->fresh());
+        Queue::fake();
+
+        $this->actingAs($user)->post('/batches/' . $batch->id . '/retry-unknown')->assertRedirect();
+
+        $batch->refresh();
+        $this->assertSame('PROCESSING', $batch->status);
+        $this->assertSame(1, $batch->processed_emails);
+        $this->assertSame(1, $batch->valid_count);
+        $this->assertSame(0, $batch->unknown_count);
+        $this->assertNotNull($rows[0]->fresh()->verified_at);
+        $this->assertNull($rows[1]->fresh()->verified_at);
+        $this->assertNull($rows[1]->fresh()->smtp_response);
+        $this->assertNull($rows[2]->fresh()->verified_at);
+        Queue::assertPushed(VerifyEmailJob::class, 2);
+    }
+
     public function test_dashboard_shows_verification_summary(): void
     {
         Queue::fake();

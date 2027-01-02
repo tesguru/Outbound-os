@@ -12,6 +12,12 @@
             <form method="POST" action="{{ route('verification.batches.pause', $record->id) }}">@csrf <button class="btn btn-ghost">Pause</button></form>
         @endif
     @endif
+    @if(($record->unknown_count + $record->error_count) > 0 && $record->status !== 'PAUSED')
+        <form method="POST" action="{{ route('verification.batches.retry-unknown', $record->id) }}" onsubmit="return confirm('Retry {{ $record->unknown_count + $record->error_count }} unknown / timed-out email(s)? Confirmed VALID and INVALID results will not change.')">
+            @csrf
+            <button class="btn btn-ghost">↻ Retry unknown</button>
+        </form>
+    @endif
     <a href="{{ route('verification.batches.export', $record->id) }}" class="btn btn-ghost">Export CSV</a>
 @endsection
 

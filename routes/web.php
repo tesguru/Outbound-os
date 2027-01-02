@@ -42,6 +42,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/batches/{batch}/emails', [VerificationController::class, 'copyEmails'])->name('verification.batches.emails');
     Route::post('/batches/{batch}/pause', [VerificationController::class, 'pause'])->name('verification.batches.pause');
     Route::post('/batches/{batch}/resume', [VerificationController::class, 'resume'])->name('verification.batches.resume');
+    Route::post('/batches/{batch}/retry-unknown', [VerificationController::class, 'retryUnknown'])->name('verification.batches.retry-unknown');
     Route::get('/batches/{batch}/export', [VerificationController::class, 'export'])->name('verification.batches.export');
     Route::get('/batches/{batch}', [VerificationController::class, 'show'])->name('verification.batches.show');
 

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -22,6 +23,8 @@ class ReacherService
 {
     public function verify(string $email): array
     {
+        $this->throttle();
+
         $started = microtime(true);
         $email = trim($email);
 
@@ -176,6 +179,31 @@ class ReacherService
     private function durationMs(float $started): int
     {
         return max(1, (int) round((microtime(true) - $started) * 1000));
+    }
+
+    /**
+     * Serialize and space out outgoing verification requests across workers.
+     * MX servers (especially Gmail) often reply "421 too many connections"
+     * when several checks start at the same time.
+     */
+    private function throttle(): void
+    {
+        $intervalMs = (int) config('reacher.min_interval_ms', 1000);
+        if ($intervalMs <= 0) {
+            return;
+        }
+
+        Cache::lock('reacher-throttle', 15)->block(30, function () use ($intervalMs) {
+            $now = (int) round(microtime(true) * 1000);
+            $last = (int) Cache::get('reacher-last-request-ms', 0);
+            $wait = $last > 0 ? $intervalMs - ($now - $last) : 0;
+
+            if ($wait > 0) {
+                usleep($wait * 1000);
+            }
+
+            Cache::put('reacher-last-request-ms', (int) round(microtime(true) * 1000), 30);
+        });
     }
 
     private function boolText($value): string

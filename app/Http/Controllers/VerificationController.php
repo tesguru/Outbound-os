@@ -170,6 +170,15 @@ class VerificationController extends Controller
         return back()->with('success', 'Batch resumed.');
     }
 
+    public function retryUnknown(int $batch): RedirectResponse
+    {
+        $count = $this->batches->retryUnknown($this->findBatch($batch));
+
+        return back()->with('success', $count > 0
+            ? "Re-queued {$count} unknown / timed-out email(s). Verification is running in the background."
+            : 'No unknown or timed-out emails to retry.');
+    }
+
     public function export(int $batch): StreamedResponse
     {
         return $this->batches->exportCsv($this->findBatch($batch));
