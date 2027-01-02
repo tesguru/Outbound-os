@@ -291,3 +291,71 @@ docker logs --tail 30 reachdraft-reacher
 supervisorctl status
 free -m
 ```
+
+---
+
+## 8. Current production: SMTP port 25 via the Mac bridge
+
+Production host is Interserver `135.126.197.32` (`/var/www/reachdraft`, `https://reachdraft.lookupfy.com`). Interserver blocks outbound TCP 25 from the VPS, but the Mac has TCP 25 connectivity. Reacher supports a SOCKS5 proxy for SMTP checks (`RCH__PROXY__HOST`, `RCH__PROXY__PORT`), so all SMTP verification traffic is routed through the Mac while the Laravel app, queue workers, PostgreSQL and Reacher stay on the VPS.
+
+```
+Laravel queue worker (VPS)
+  -> Reacher HTTP API 127.0.0.1:8085 (VPS Docker, --network=host)
+  -> SOCKS5 127.0.0.1:11080 (reverse SSH tunnel, VPS loopback only)
+  -> Mac SOCKS5 proxy 127.0.0.1:1080 (SMTP port 25 only)
+  -> target MX:25 (from the Mac's public IP)
+```
+
+No app code changes are needed: `REACHER_BASE_URL` remains `http://127.0.0.1:8085`.
+
+### One-time setup on the Mac
+
+```bash
+cd /path/to/Outbound-os
+bash scripts/install_mac_bridge.sh
+# Installs a LaunchAgent at ~/Library/LaunchAgents/com.reachdraft.mac-bridge.plist
+# Copies the scripts into ~/.reachdraft/bin (outside ~/Documents so launchd can run them)
+# Creates ~/.ssh/reachdraft_vps if missing
+ssh-copy-id -i ~/.ssh/reachdraft_vps.pub root@135.126.197.32
+launchctl list | grep reachdraft
+```
+
+`scripts/mac_smtp_socks5.py` is a dependency-free Python SOCKS5 proxy that only permits CONNECT to port 25. `scripts/mac_verification_bridge.sh` starts it, keeps a reverse SSH tunnel open (`-R 127.0.0.1:11080:127.0.0.1:1080`, `ExitOnForwardFailure=yes`, auto-reconnect), and survives Mac reboots and network changes. Logs: `~/.reachdraft/{bridge,socks5,tunnel}.log`.
+
+### Reacher container on the VPS
+
+```bash
+SECRET="$(grep '^REACHER_SECRET=' /var/www/reachdraft/.env | cut -d= -f2-)"
+docker stop reachdraft-reacher && docker rm reachdraft-reacher
+docker run -d --name reachdraft-reacher --network=host --restart unless-stopped \
+  --memory=256m --pids-limit=64 --security-opt=no-new-privileges:true \
+  -e RCH__HTTP_HOST=127.0.0.1 \
+  -e RCH__HTTP_PORT=8085 \
+  -e RCH__HELLO_NAME=reachdraft.lookupfy.com \
+  -e RCH__FROM_EMAIL=verify@reachdraft.lookupfy.com \
+  -e RCH__HEADER_SECRET="$SECRET" \
+  -e RCH__SMTP_TIMEOUT=20 \
+  -e RCH__PROXY__HOST=127.0.0.1 \
+  -e RCH__PROXY__PORT=11080 \
+  -e RCH__WORKER__ENABLE=false \
+  reacherhq/backend:latest
+```
+
+Because `GatewayPorts` is off in SSH, the tunnel listens only on `127.0.0.1:11080` on the VPS; `--network=host` lets the container reach it. Nothing is exposed publicly.
+
+### Verify the SMTP path
+
+```bash
+# On the VPS: confirm tunnel + proxy are active
+ss -ltnp | grep 11080
+curl -s -X POST http://127.0.0.1:8085/v0/check_email \
+  -H 'Content-Type: application/json' -H "x-reacher-secret: $SECRET" \
+  -d '{"to_email":"someone@example.com"}'
+
+# On the Mac: confirm Reacher's SMTP connections go through the proxy
+tail -20 ~/.reachdraft/socks5.log
+```
+
+The response's `debug.smtp.verif_method.proxy` should be `"default"` and the Mac SOCKS5 log should show `CONNECT <mx-host>:25 OK`.
+
+**Caveat:** Reacher takes the Mac's public IP reputation. Some mail providers (notably Gmail and Proton) reject residential IPs at the SMTP banner with `421 service not available (connection refused, too many connections)`, or drop port 25 entirely; those addresses remain `UNKNOWN` (never `INVALID`). Switching the Mac to a cleaner network (e.g. mobile hotspot) or using an SMTP proxy / opening port 25 at Interserver fixes that without any further code changes.

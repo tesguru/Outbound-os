@@ -2,7 +2,14 @@
 # Run from the Laravel project root:
 #   REACHER_SECRET='change-me' docker compose -f docker/reacher-compose.yml up -d
 #
-# Outbound TCP port 25 from the VPS must be open for SMTP verification.
+# Direct mode (below): outbound TCP port 25 from the VPS must be open.
+# Mac-bridge mode (production on Interserver, where VPS port 25 is blocked):
+# route Reacher SMTP checks through a SOCKS5 proxy on a Mac with open port 25.
+# See DEPLOYMENT.md section 8 and scripts/mac_verification_bridge.sh.
+# In that mode Reacher runs with --network=host and these extra env vars:
+#   RCH__HTTP_PORT=8085
+#   RCH__PROXY__HOST=127.0.0.1
+#   RCH__PROXY__PORT=11080
 
 services:
   reacher:
@@ -18,6 +25,9 @@ services:
       RCH__FROM_EMAIL: "${REACHER_FROM_EMAIL:-hello@localhost}"
       RCH__HEADER_SECRET: "${REACHER_SECRET:-}"
       RCH__SMTP_TIMEOUT: "${REACHER_SMTP_TIMEOUT:-20}"
+      # Optional SOCKS5 proxy (only needed when VPS outbound 25 is blocked):
+      # RCH__PROXY__HOST: "${REACHER_PROXY_HOST:-}"
+      # RCH__PROXY__PORT: "${REACHER_PROXY_PORT:-}"
     mem_limit: 256m
     pids_limit: 64
     security_opt:
