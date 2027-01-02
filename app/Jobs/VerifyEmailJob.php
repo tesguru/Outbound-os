@@ -26,6 +26,8 @@ class VerifyEmailJob implements ShouldQueue, ShouldBeUnique
     {
         $this->onQueue((string) config('reacher.queue', 'default'));
         $this->tries = max(1, (int) config('reacher.tries', 3));
+        $intervalSeconds = (int) ceil(((int) config('reacher.min_interval_ms', 1000)) / 1000);
+        $this->timeout = max(60, $intervalSeconds + 45);
     }
 
     public function uniqueId(): string

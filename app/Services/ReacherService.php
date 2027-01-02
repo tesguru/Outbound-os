@@ -193,7 +193,9 @@ class ReacherService
             return;
         }
 
-        Cache::lock('reacher-throttle', 15)->block(30, function () use ($intervalMs) {
+        $lockSeconds = max(15, (int) ceil($intervalMs / 1000) + 45);
+
+        Cache::lock('reacher-throttle', $lockSeconds)->block($lockSeconds, function () use ($intervalMs) {
             $now = (int) round(microtime(true) * 1000);
             $last = (int) Cache::get('reacher-last-request-ms', 0);
             $wait = $last > 0 ? $intervalMs - ($now - $last) : 0;

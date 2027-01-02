@@ -69,7 +69,7 @@ Copy `.env.example` to `.env` and set at minimum:
 | `REACHER_SMTP_TIMEOUT` | `20` | Reacher SMTP timeout (seconds) |
 | `REACHER_TIMEOUT` | `25` | Laravel HTTP timeout (seconds) |
 | `REACHER_CONNECT_TIMEOUT` | `5` | Laravel HTTP connect timeout |
-| `REACHER_MIN_INTERVAL_MS` | `1000` | Minimum spacing between Reacher requests across all workers (reduces Gmail `421 too many connections`) |
+| `REACHER_MIN_INTERVAL_MS` | `30000` | Minimum spacing between Reacher requests across all workers (production uses 30 seconds to avoid Gmail `421 too many connections`; job/lock timeouts adapt automatically) |
 | `REACHER_MAX_EMAILS_PER_BATCH` | `5000` | Max unique emails per batch |
 | `REACHER_QUEUE` | `default` | Queue name for verification + campaign jobs |
 | `REACHER_WORKERS` | `2` | Worker count hint (Supervisor `numprocs=2`) |
