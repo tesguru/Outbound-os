@@ -73,6 +73,20 @@
     @endforeach
 </div>
 
+<div id="queueProgressPanel" style="display:none;margin:-0.25rem 0 1rem 0;padding:1rem 1.1rem;background:var(--surface);border:1px solid var(--border);border-radius:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:0.65rem;">
+        <div>
+            <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:0.82rem;color:var(--text);">Queue progress</div>
+            <div id="queueStatusLine" style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem;">Waiting for queue updates…</div>
+        </div>
+        <div id="queuePctLabel" style="font-size:0.72rem;color:var(--accent);font-family:'Syne',sans-serif;font-weight:700;">0%</div>
+    </div>
+    <div style="height:8px;background:var(--border);border-radius:999px;overflow:hidden;">
+        <div id="queueBar" style="height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .3s ease;"></div>
+    </div>
+    <div id="queueMetaLine" style="margin-top:0.6rem;font-size:0.67rem;color:var(--muted);">You can keep working while jobs run in the background.</div>
+</div>
+
 {{-- Campaign Info + Gmail Accounts --}}
 <div class="grid-2" style="gap:1rem;margin-bottom:1.5rem;">
 
@@ -325,63 +339,78 @@ function sleep(ms) {
 }
 
 // ============================================================
-// QUEUE-DRIVEN DRAFT & FOLLOW-UP CREATION
+// QUEUE-DRIVEN DRAFT & FOLLOW-UP CREATION (non-blocking, visible progress)
 // ============================================================
-async function pollCampaignProgress(mode, initial) {
-    let lastChange = Date.now();
-    let lastSignature = '';
-    let polls = 0;
+let progressPoll = null;
+let progressBaseline = null;
 
-    while (true) {
-        const res = await fetch(`/campaigns/${CAMPAIGN_ID}/jobs/progress`, {headers:{'Accept':'application/json'}});
-        const data = await res.json();
-        polls++;
-        const signature = `${data.pending}|${data.draft_created}|${data.followups_done}`;
-        if (signature !== lastSignature) {
-            lastSignature = signature;
-            lastChange = Date.now();
-        }
+function showQueueProgressPanel() {
+    const panel = document.getElementById('queueProgressPanel');
+    if (panel) panel.style.display = 'block';
+}
 
-        const pct = mode === 'drafts'
-            ? (initial > 0 ? Math.round(((initial - data.pending) / initial) * 100) : 100)
-            : (data.followups_target > 0 ? Math.min(100, Math.round((data.followups_done / data.followups_target) * 100)) : 100);
+function renderQueueProgress(data) {
+    showQueueProgressPanel();
+    const totalDraftWork = Math.max((data.draft_created || 0) + (data.pending || 0), progressBaseline?.draftTotal || 0);
+    const doneDraftWork = totalDraftWork - (data.pending || 0);
+    const followupTarget = data.followups_target || 0;
+    const followupDone = Math.min(data.followups_done || 0, followupTarget);
 
-        if (mode === 'drafts') {
-            updateLoadingStatus(
-                `✅ ${data.draft_created} drafts done · ⏳ ${data.pending} pending · ⚠️ ${data.draft_errors} errors · ${data.pending_jobs} queued`,
-                pct
-            );
-        } else {
-            updateLoadingStatus(
-                `✅ ${data.followups_done} / ${data.followups_target} follow-ups done · ${data.pending_jobs} queued`,
-                pct
-            );
-        }
+    const totalWork = Math.max(totalDraftWork + followupTarget, 1);
+    const doneWork = Math.min(doneDraftWork + followupDone, totalWork);
+    const pct = Math.round((doneWork / totalWork) * 100);
 
-        const finished = mode === 'drafts'
-            ? data.pending === 0
-            : (data.followups_target === 0 || data.followups_done >= data.followups_target) && data.pending_jobs === 0;
+    const line = `Drafts: ${data.draft_created} done, ${data.pending} pending, ${data.draft_errors} errors · Follow-ups: ${followupDone}/${followupTarget} · Queue: ${data.pending_jobs} job(s)`;
+    const statusLine = document.getElementById('queueStatusLine');
+    const pctLabel = document.getElementById('queuePctLabel');
+    const bar = document.getElementById('queueBar');
+    const meta = document.getElementById('queueMetaLine');
+    if (statusLine) statusLine.textContent = line;
+    if (pctLabel) pctLabel.textContent = pct + '%';
+    if (bar) bar.style.width = pct + '%';
+    if (meta) meta.textContent = data.pending_jobs > 0
+        ? 'Running in background. You can keep using the app; this updates automatically.'
+        : 'Background queue is idle for this campaign.';
+}
 
-        if (finished) {
-            hideLoading();
-            showToast(mode === 'drafts'
-                ? `✅ Draft job finished. ${data.draft_created} drafts created${data.draft_errors ? `, ${data.draft_errors} with errors` : ''}.`
-                : `✅ Follow-up job finished. ${data.followups_done} follow-up drafts created.`);
-            setTimeout(() => location.reload(), 1200);
-            return;
-        }
-
-        if (polls === 10 && Date.now() - lastChange < 5000 && data.pending_jobs > 0) {
-            showToast('⏳ Queue is processing. Make sure two queue worker processes are running via Supervisor (php artisan queue:work database --queue=default --tries=3 --timeout=90).');
-        }
-
-        await sleep(2500);
+async function fetchAndRenderProgress() {
+    const res = await fetch(`/campaigns/${CAMPAIGN_ID}/jobs/progress`, {headers:{'Accept':'application/json'}});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) return null;
+    if (!progressBaseline) {
+        progressBaseline = { draftTotal: (data.draft_created || 0) + (data.pending || 0) };
+    } else {
+        progressBaseline.draftTotal = Math.max(progressBaseline.draftTotal, (data.draft_created || 0) + (data.pending || 0));
     }
+    renderQueueProgress(data);
+    return data;
+}
+
+async function pollCampaignProgressBackground() {
+    if (progressPoll) clearInterval(progressPoll);
+    const tick = async () => {
+        const data = await fetchAndRenderProgress();
+        if (!data) return;
+        const finishedDrafts = data.pending === 0;
+        const finishedFollowups = data.followups_target === 0 || data.followups_done >= data.followups_target;
+        if (finishedDrafts && finishedFollowups && data.pending_jobs === 0) {
+            clearInterval(progressPoll);
+            progressPoll = null;
+            showToast(`✅ Queue finished. Drafts: ${data.draft_created}${data.draft_errors ? ` (${data.draft_errors} errors)` : ''}. Follow-ups: ${data.followups_done}/${data.followups_target}.`);
+            setTimeout(() => location.reload(), 1500);
+        }
+    };
+    await tick();
+    progressPoll = setInterval(tick, 3000);
 }
 
 async function createDrafts() {
     const totalPending = {{ $statusCounts['pending'] }};
-    if (!confirm(`Queue draft creation for all ${totalPending} pending recipients? Work continues in the background.`)) return;
+    if (totalPending === 0) {
+        showToast('No pending recipients to draft.');
+        return;
+    }
+    if (!confirm(`Queue draft creation for ${totalPending} pending recipient(s)? It will run in the background so you can keep using the app.`)) return;
 
     showLoading('⚡ Queueing Drafts...');
     try {
@@ -390,14 +419,14 @@ async function createDrafts() {
             headers: {'Content-Type':'application/json','X-CSRF-TOKEN':CSRF_TOKEN,'Accept':'application/json'},
             body: JSON.stringify({}),
         });
-        const data = await res.json();
-        if (!data.success) {
-            hideLoading();
+        const data = await res.json().catch(() => ({}));
+        hideLoading();
+        if (!res.ok || !data.success) {
             showToast(`❌ ${data.error || 'Could not queue drafts.'}`);
             return;
         }
-        updateLoadingStatus(`⚡ Dispatched ${data.dispatched} draft job(s) to the queue…`);
-        await pollCampaignProgress('drafts', Math.max(totalPending, data.dispatched));
+        showToast(`✅ ${data.dispatched} draft job(s) queued. Running in background — progress is shown on this page.`);
+        await pollCampaignProgressBackground();
     } catch (err) {
         hideLoading();
         console.error(err);
@@ -418,20 +447,35 @@ async function createFollowups() {
             headers: {'Content-Type':'application/json','X-CSRF-TOKEN':CSRF_TOKEN,'Accept':'application/json'},
             body: JSON.stringify({price}),
         });
-        const data = await res.json();
-        if (!data.success) {
-            hideLoading();
+        const data = await res.json().catch(() => ({}));
+        hideLoading();
+        if (!res.ok || !data.success) {
             showToast(`❌ ${data.error || 'Could not queue follow-ups.'}`);
             return;
         }
-        updateLoadingStatus(`🔁 Dispatched ${data.dispatched} follow-up job(s) to the queue…`);
-        await pollCampaignProgress('followups', data.dispatched);
+        showToast(`✅ ${data.dispatched} follow-up job(s) queued. Running in background — progress is shown on this page.`);
+        await pollCampaignProgressBackground();
     } catch (err) {
         hideLoading();
         console.error(err);
         showToast('❌ Failed to queue follow-up jobs. Check your connection and try again.');
     }
 }
+
+// Show progress automatically when there is active work (e.g. after refresh).
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        const data = await fetchAndRenderProgress();
+        if (!data) return;
+        const hasWork = data.pending > 0 || data.pending_jobs > 0 || (data.followups_target > 0 && data.followups_done < data.followups_target);
+        if (hasWork) {
+            showQueueProgressPanel();
+            pollCampaignProgressBackground();
+        }
+    } catch (e) {
+        // ignore
+    }
+});
 
 // ============================================================
 // HELPERS

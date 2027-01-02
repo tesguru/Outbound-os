@@ -1,55 +1,63 @@
-@extends('layouts.verification')
+@extends('layouts.app')
 
 @section('title', 'Verify Emails')
+@section('subtitle', 'Check email lists in the background — no emails are sent')
+
+@section('topbar-actions')
+    <a href="{{ route('verification.batches') }}" class="btn btn-ghost">View Batches</a>
+@endsection
 
 @section('content')
-<div class="max-w-4xl mx-auto">
-    <h1 class="text-2xl font-semibold tracking-tight">Verify Emails</h1>
-    <p class="text-sm text-gray-500 mt-1 mb-6">Paste business email addresses to check syntax, MX records, disposable/role accounts, catch-all domains and SMTP mailbox reachability. No emails are sent.</p>
-
-    <form method="POST" action="{{ route('verification.store') }}" class="rd-card p-5 sm:p-6">
+<div style="max-width:900px;">
+    <form method="POST" action="{{ route('verification.store') }}" class="card">
         @csrf
 
-        <label for="batch-name" class="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Batch name <span class="font-normal normal-case text-gray-400">(optional)</span></label>
-        <input id="batch-name" name="name" type="text" value="{{ old('name') }}" class="rd-input mb-5" placeholder="e.g. Financial Advisors - Dec">
-
-        <label for="emails" class="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Email addresses</label>
-        <textarea id="emails" name="emails" rows="12" class="rd-input font-mono text-xs leading-6" placeholder="Paste email addresses here, one per line or separated by commas...">{{ old('emails') }}</textarea>
-
-        @error('emails')
-            <p class="text-xs text-red-600 mt-2">{{ $message }}</p>
-        @enderror
-
-        <div class="flex flex-wrap gap-6 mt-4 text-xs text-gray-600" id="stats">
-            <span>Detected: <strong id="stat-detected" class="text-gray-900">0</strong></span>
-            <span>Duplicates removed: <strong id="stat-duplicates" class="text-gray-900">0</strong></span>
-            <span>Invalid email formats: <strong id="stat-invalid" class="text-gray-900">0</strong></span>
-            <span>Unique valid: <strong id="stat-unique" class="text-gray-900">0</strong></span>
+        <div class="form-group">
+            <label for="batch-name" class="form-label">Batch name <span style="text-transform:none;letter-spacing:0;color:var(--muted);">(optional)</span></label>
+            <input id="batch-name" name="name" type="text" value="{{ old('name') }}" class="form-input" placeholder="e.g. Financial Advisors - Dec">
         </div>
 
-        <div class="flex items-center justify-between gap-3 mt-6 pt-4 border-t border-gray-100">
-            <span class="text-xs text-gray-400">Verification runs in the background via queue jobs.</span>
-            <button type="submit" class="rd-btn rd-btn-primary">Verify Emails</button>
+        <div class="form-group">
+            <label for="emails" class="form-label">Email addresses</label>
+            <textarea id="emails" name="emails" rows="12" class="form-input" style="font-size:0.78rem;line-height:1.7;" placeholder="Paste email addresses here, one per line or separated by commas...">{{ old('emails') }}</textarea>
+            @error('emails')
+                <div style="color:var(--red);font-size:0.68rem;margin-top:0.4rem;">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:1.25rem;font-size:0.68rem;color:var(--muted);margin-bottom:1rem;" id="stats">
+            <span>Detected: <strong id="stat-detected" style="color:var(--text);">0</strong></span>
+            <span>Duplicates removed: <strong id="stat-duplicates" style="color:var(--text);">0</strong></span>
+            <span>Invalid formats: <strong id="stat-invalid" style="color:var(--text);">0</strong></span>
+            <span>Unique valid: <strong id="stat-unique" style="color:var(--accent);">0</strong></span>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-top:1rem;border-top:1px solid var(--border);">
+            <span style="font-size:0.65rem;color:var(--muted);">Runs in the background via queue jobs. Max 5,000 emails per batch.</span>
+            <button type="submit" class="btn btn-primary">Verify Emails</button>
         </div>
     </form>
 
     @if($recentBatches->isNotEmpty())
-        <div class="mt-8">
-            <div class="flex items-center justify-between mb-3">
-                <h2 class="text-sm font-semibold">Recent batches</h2>
-                <a href="{{ route('verification.batches') }}" class="text-xs text-gray-500 hover:text-gray-900">View all →</a>
+        <div class="card" style="margin-top:1.5rem;">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Recent Batches</div>
+                    <div class="card-sub">Your latest verification runs</div>
+                </div>
+                <a href="{{ route('verification.batches') }}" class="btn btn-ghost">View All</a>
             </div>
-            <div class="rd-card overflow-x-auto">
-                <table class="rd-table">
+            <div class="table-wrap">
+                <table>
                     <thead><tr><th>Batch</th><th>Emails</th><th>Processed</th><th>Status</th><th>Created</th></tr></thead>
                     <tbody>
                         @foreach($recentBatches as $b)
                             <tr>
-                                <td><a href="{{ route('verification.batches.show', $b->id) }}" class="underline">{{ $b->name }}</a></td>
+                                <td><a href="{{ route('verification.batches.show', $b->id) }}" style="color:var(--accent);">{{ $b->name }}</a></td>
                                 <td>{{ $b->total_emails }}</td>
                                 <td>{{ $b->processed_emails }}</td>
-                                <td><span class="rd-badge">{{ $b->status }}</span></td>
-                                <td class="text-gray-500">{{ $b->created_at->format('M j, Y g:i A') }}</td>
+                                <td><span class="badge badge-green">{{ $b->status }}</span></td>
+                                <td style="color:var(--muted);">{{ $b->created_at->format('M j, Y g:i A') }}</td>
                             </tr>
                         @endforeach
                     </tbody>

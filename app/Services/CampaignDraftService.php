@@ -25,21 +25,26 @@ class CampaignDraftService
         $usePersonal = ($recipient->personalization_type === 'first_name');
         $template = null;
 
+        // Pick a random initial template so outreach doesn't look identical.
+        // Prefer the recipient's personalization type; fall back to company.
         if ($usePersonal) {
-            $template = $campaign->personalInitialTemplate
-                ?: Template::where('user_id', $campaign->user_id)
-                    ->where('type', 'personal')->where('category', 'initial')
-                    ->orderBy('created_at', 'desc')->first();
+            $template = Template::where('user_id', $campaign->user_id)
+                ->where('type', 'personal')
+                ->where('category', 'initial')
+                ->inRandomOrder()
+                ->first();
         }
 
-        $template = $template
-            ?: $campaign->companyInitialTemplate
-            ?: Template::where('user_id', $campaign->user_id)
-                ->where('type', 'company')->where('category', 'initial')
-                ->orderBy('created_at', 'desc')->first();
+        if (! $template) {
+            $template = Template::where('user_id', $campaign->user_id)
+                ->where('type', 'company')
+                ->where('category', 'initial')
+                ->inRandomOrder()
+                ->first();
+        }
 
         if (! $template) {
-            return ['success' => false, 'reason' => 'No initial template found'];
+            return ['success' => false, 'reason' => 'No initial template found. Create an initial template first.'];
         }
 
         // Anti-spam guard: max 25 emails drafted/sent per Gmail account per campaign.

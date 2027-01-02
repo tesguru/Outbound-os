@@ -1,93 +1,90 @@
-@extends('layouts.verification')
+@extends('layouts.app')
 
-@section('title', 'Batch #' . $record->id)
+@section('title', $record->name)
+@section('subtitle', 'Batch #' . $record->id . ' · Created ' . $record->created_at->format('M j, Y g:i A'))
+
+@section('topbar-actions')
+    <a href="{{ route('verification.batches') }}" class="btn btn-ghost">← All Batches</a>
+    @if($record->status !== 'COMPLETED')
+        @if($record->status === 'PAUSED')
+            <form method="POST" action="{{ route('verification.batches.resume', $record->id) }}">@csrf <button class="btn btn-primary">Resume</button></form>
+        @else
+            <form method="POST" action="{{ route('verification.batches.pause', $record->id) }}">@csrf <button class="btn btn-ghost">Pause</button></form>
+        @endif
+    @endif
+    <a href="{{ route('verification.batches.export', $record->id) }}" class="btn btn-ghost">Export CSV</a>
+@endsection
 
 @section('content')
 @php
     $pct = $record->total_emails > 0 ? min(100, (int) round($record->processed_emails / $record->total_emails * 100)) : 100;
 @endphp
 
-<div class="flex flex-wrap items-start justify-between gap-4 mb-6">
-    <div>
-        <a href="{{ route('verification.batches') }}" class="text-xs text-gray-500 hover:text-gray-900">← All batches</a>
-        <h1 class="text-2xl font-semibold tracking-tight mt-1">{{ $record->name }}</h1>
-        <p class="text-xs text-gray-500 mt-1">Batch #{{ $record->id }} · Created {{ $record->created_at->format('M j, Y g:i A') }}</p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-        @if($record->status !== 'COMPLETED')
-            @if($record->status === 'PAUSED')
-                <form method="POST" action="{{ route('verification.batches.resume', $record->id) }}">@csrf <button class="rd-btn">Resume</button></form>
-            @else
-                <form method="POST" action="{{ route('verification.batches.pause', $record->id) }}">@csrf <button class="rd-btn">Pause</button></form>
-            @endif
-        @endif
-        <a href="{{ route('verification.batches.export', $record->id) }}" class="rd-btn">Export CSV</a>
-    </div>
+<div class="grid-4 mb-4" id="summary" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+    <div class="stat-card"><div class="stat-label">Total Emails</div><div class="stat-value"><span id="s-total">{{ $record->total_emails }}</span></div></div>
+    <div class="stat-card"><div class="stat-label">Processed</div><div class="stat-value"><span id="s-processed">{{ $record->processed_emails }}</span></div></div>
+    <div class="stat-card"><div class="stat-label">Valid</div><div class="stat-value"><span style="color:var(--accent);" id="s-valid">{{ $record->valid_count }}</span></div></div>
+    <div class="stat-card"><div class="stat-label">Invalid</div><div class="stat-value"><span style="color:var(--red);" id="s-invalid">{{ $record->invalid_count }}</span></div></div>
+    <div class="stat-card"><div class="stat-label">Unknown</div><div class="stat-value"><span style="color:var(--yellow);" id="s-unknown">{{ $record->unknown_count }}</span></div></div>
+    <div class="stat-card"><div class="stat-label">Catch-all</div><div class="stat-value"><span style="color:var(--blue);" id="s-catch-all">{{ $record->catch_all_count }}</span></div></div>
 </div>
 
-<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5" id="summary">
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Total emails</div><div class="text-xl font-semibold mt-1" id="s-total">{{ $record->total_emails }}</div></div>
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Processed</div><div class="text-xl font-semibold mt-1" id="s-processed">{{ $record->processed_emails }}</div></div>
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Valid</div><div class="text-xl font-semibold mt-1 text-green-700" id="s-valid">{{ $record->valid_count }}</div></div>
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Invalid</div><div class="text-xl font-semibold mt-1 text-red-700" id="s-invalid">{{ $record->invalid_count }}</div></div>
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Unknown</div><div class="text-xl font-semibold mt-1 text-amber-700" id="s-unknown">{{ $record->unknown_count }}</div></div>
-    <div class="rd-card p-4"><div class="text-xs text-gray-500">Catch-all</div><div class="text-xl font-semibold mt-1" id="s-catch-all">{{ $record->catch_all_count }}</div></div>
-</div>
-
-<div class="rd-card p-4 mb-5">
-    <div class="flex items-center justify-between text-xs mb-2">
-        <span><strong id="status-label">{{ $record->status }}</strong> <span id="status-note" class="text-gray-500">· {{ $pct }}% complete</span></span>
-        <span id="error-count" class="text-gray-500">Errors: {{ $record->error_count }}</span>
+<div class="card" style="margin-bottom:1rem;">
+    <div style="display:flex;align-items:center;justify-content:space-between;font-size:0.7rem;color:var(--muted);margin-bottom:0.6rem;">
+        <span><strong id="status-label" style="color:var(--text);">{{ $record->status }}</strong> <span id="status-note">· {{ $pct }}% complete</span></span>
+        <span id="error-count">Errors: {{ $record->error_count }}</span>
     </div>
-    <div class="w-full h-2 bg-gray-100 rounded overflow-hidden">
-        <div id="progress-bar" class="h-2 bg-gray-900 rounded" style="width:{{ $pct }}%"></div>
+    <div style="height:8px;background:var(--muted2);border-radius:999px;overflow:hidden;">
+        <div id="progress-bar" style="height:100%;width:{{ $pct }}%;background:var(--accent);border-radius:999px;transition:width .3s;"></div>
     </div>
 </div>
 
-<div class="flex flex-wrap items-center gap-2 mb-4">
-    <button type="button" class="rd-btn text-xs" onclick="copyGroup('VALID')">Copy valid</button>
-    <button type="button" class="rd-btn text-xs" onclick="copyGroup('INVALID')">Copy invalid</button>
-    <button type="button" class="rd-btn text-xs" onclick="copyGroup('UNKNOWN')">Copy unknown</button>
-    <button type="button" class="rd-btn text-xs" onclick="copySelected()">Copy selected</button>
+<div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem;">
+    <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.45rem 0.8rem;" onclick="copyGroup('VALID')">Copy valid</button>
+    <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.45rem 0.8rem;" onclick="copyGroup('INVALID')">Copy invalid</button>
+    <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.45rem 0.8rem;" onclick="copyGroup('UNKNOWN')">Copy unknown</button>
+    <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.45rem 0.8rem;" onclick="copySelected()">Copy selected</button>
 </div>
 
-<div class="rd-card p-4 mb-4 flex flex-wrap items-end gap-3">
-    <div class="flex-1 min-w-[180px]">
-        <label class="block text-xs text-gray-500 mb-1">Status</label>
-        <select id="filter-status" class="rd-input py-1.5 text-xs">
+<div class="card" style="margin-bottom:1rem;display:flex;flex-wrap:wrap;align-items:flex-end;gap:0.75rem;">
+    <div style="flex:1;min-width:180px;">
+        <label class="form-label">Status</label>
+        <select id="filter-status" class="form-input" style="padding:0.45rem 0.65rem;font-size:0.72rem;">
             <option value="">All statuses</option>
             @foreach($statuses as $s)
                 <option value="{{ $s }}">{{ $s }}</option>
             @endforeach
         </select>
     </div>
-    <div class="flex-1 min-w-[200px]">
-        <label class="block text-xs text-gray-500 mb-1">Search email or domain</label>
-        <input id="filter-search" type="text" class="rd-input py-1.5 text-xs" placeholder="name@company.com">
+    <div style="flex:1;min-width:200px;">
+        <label class="form-label">Search email or domain</label>
+        <input id="filter-search" type="text" class="form-input" style="padding:0.45rem 0.65rem;font-size:0.72rem;" placeholder="name@company.com">
     </div>
-    <button type="button" class="rd-btn text-xs" onclick="loadResults(1)">Apply</button>
+    <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.45rem 0.8rem;" onclick="loadResults(1)">Apply</button>
 </div>
 
-<div class="rd-card overflow-x-auto">
-    <table class="rd-table">
-        <thead>
-            <tr>
-                <th><input type="checkbox" id="select-all" onchange="toggleAll(this.checked)"></th>
-                <th>Email address</th><th>Status</th><th>Domain</th><th>MX status</th>
-                <th>Disposable</th><th>Role-based</th><th>Catch-all</th>
-                <th>Duration</th><th>Verified date</th>
-            </tr>
-        </thead>
-        <tbody id="results-body">
-            <tr><td colspan="10" class="text-gray-500 py-6">Loading results…</td></tr>
-        </tbody>
-    </table>
+<div class="card" style="padding:0;">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th><input type="checkbox" id="select-all" onchange="toggleAll(this.checked)"></th>
+                    <th>Email address</th><th>Status</th><th>Domain</th><th>MX status</th>
+                    <th>Disposable</th><th>Role-based</th><th>Catch-all</th>
+                    <th>Duration</th><th>Verified date</th>
+                </tr>
+            </thead>
+            <tbody id="results-body">
+                <tr><td colspan="10" style="color:var(--muted);padding:2rem;text-align:center;">Loading results…</td></tr>
+            </tbody>
+        </table>
+    </div>
 </div>
-<div class="flex items-center justify-between mt-4 text-xs text-gray-500">
+<div style="display:flex;align-items:center;justify-content:space-between;margin-top:1rem;font-size:0.68rem;color:var(--muted);">
     <span id="pagination-info"></span>
-    <div class="flex gap-2">
-        <button type="button" class="rd-btn text-xs" id="prev-page" onclick="loadResults(currentPage - 1)">Previous</button>
-        <button type="button" class="rd-btn text-xs" id="next-page" onclick="loadResults(currentPage + 1)">Next</button>
+    <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.4rem 0.8rem;" id="prev-page" onclick="loadResults(currentPage - 1)">Previous</button>
+        <button type="button" class="btn btn-ghost" style="font-size:0.68rem;padding:0.4rem 0.8rem;" id="next-page" onclick="loadResults(currentPage + 1)">Next</button>
     </div>
 </div>
 
@@ -102,10 +99,10 @@ function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function badge(status) {
-    const cls = ['VALID','DISPOSABLE','ROLE_BASED'].includes(status) ? 'rd-badge-valid'
-        : status === 'INVALID' ? 'rd-badge-invalid'
-        : ['UNKNOWN','BLOCKED','TIMEOUT','ERROR'].includes(status) ? 'rd-badge-unknown' : 'rd-badge-warn';
-    return `<span class="rd-badge ${cls}">${esc(status)}</span>`;
+    const cls = ['VALID','DISPOSABLE','ROLE_BASED'].includes(status) ? 'badge-green'
+        : status === 'INVALID' ? 'badge-red'
+        : ['UNKNOWN','BLOCKED','TIMEOUT','ERROR'].includes(status) ? 'badge-yellow' : 'badge-blue';
+    return `<span class="badge ${cls}">${esc(status)}</span>`;
 }
 function setText(id, value) { const el = document.getElementById(id); if (el) el.textContent = value; }
 
@@ -139,21 +136,21 @@ async function loadResults(page = 1) {
     updateSummary(data.batch);
     const body = document.getElementById('results-body');
     if (!data.results.length) {
-        body.innerHTML = '<tr><td colspan="10" class="text-gray-500 py-6">No results match this filter.</td></tr>';
+        body.innerHTML = '<tr><td colspan="10" style="color:var(--muted);padding:2rem;text-align:center;">No results match this filter.</td></tr>';
     } else {
         body.innerHTML = data.results.map(r => {
             const mx = r.mx_records && r.mx_records.length ? 'HAS_MX' : (r.verified_at ? 'NO_MX' : 'PENDING');
             return `<tr>
                 <td><input type="checkbox" class="row-check" value="${esc(r.email)}"></td>
                 <td>${esc(r.email)}</td>
-                <td>${r.verified_at ? badge(r.status) : '<span class="rd-badge">PENDING</span>'}</td>
+                <td>${r.verified_at ? badge(r.status) : '<span class="badge badge-gray">PENDING</span>'}</td>
                 <td>${esc(r.domain)}</td>
                 <td>${mx}${r.is_catch_all ? ' · catch-all' : ''}</td>
                 <td>${r.is_disposable ? 'Yes' : 'No'}</td>
                 <td>${r.is_role_based ? 'Yes' : 'No'}</td>
                 <td>${r.is_catch_all ? 'Yes' : 'No'}</td>
                 <td>${r.verification_duration_ms != null ? esc(r.verification_duration_ms) + ' ms' : '—'}</td>
-                <td class="text-gray-500">${r.verified_at ? esc(r.verified_at) : '—'}</td>
+                <td style="color:var(--muted);">${r.verified_at ? esc(r.verified_at) : '—'}</td>
             </tr>`;
         }).join('');
     }

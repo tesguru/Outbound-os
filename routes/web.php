@@ -5,11 +5,8 @@ use App\Http\Controllers\GmailAccountController;
 use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\RecipientController;
-use App\Http\Controllers\LeadController;
-use App\Http\Controllers\DomainController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\CampaignJobController;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // ============================================================
@@ -48,12 +45,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/batches/{batch}/export', [VerificationController::class, 'export'])->name('verification.batches.export');
     Route::get('/batches/{batch}', [VerificationController::class, 'show'])->name('verification.batches.show');
 
-    Route::post('/dashboard/target', function (Request $request) {
-        $request->validate(['weekly_email_target' => 'required|integer|min:1|max:1000']);
-        Auth::user()->update(['weekly_email_target' => $request->integer('weekly_email_target')]);
-        return back()->with('success', '✅ Weekly target updated!');
-    })->name('dashboard.target');
-
     // Add Gmail Account
     Route::get('/auth/google/add-account', [GoogleController::class, 'redirectAccount'])->name('google.add-account');
 
@@ -72,24 +63,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/templates/{id}/edit', [TemplateController::class, 'edit'])->name('templates.edit');
     Route::put('/templates/{id}', [TemplateController::class, 'update'])->name('templates.update');
     Route::delete('/templates/{id}', [TemplateController::class, 'destroy'])->name('templates.destroy');
-
-    // Leads (master lead list)
-    Route::get('/leads', [LeadController::class, 'index'])->name('leads.index');
-    Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
-    Route::post('/leads/bulk', [LeadController::class, 'bulkStore'])->name('leads.bulk-store');
-    Route::post('/leads/sync', [LeadController::class, 'syncList'])->name('leads.sync');
-    Route::post('/leads/rename', [LeadController::class, 'renameList'])->name('leads.rename');
-    Route::put('/leads/{id}', [LeadController::class, 'update'])->name('leads.update');
-    Route::patch('/leads/{id}/status', [LeadController::class, 'status'])->name('leads.status');
-    Route::delete('/leads/{id}', [LeadController::class, 'destroy'])->name('leads.destroy');
-
-    // Domains (Domain CRM)
-    Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
-    Route::post('/domains', [DomainController::class, 'store'])->name('domains.store');
-    Route::post('/domains/create-from-campaign', [DomainController::class, 'createFromCampaign'])->name('domains.create-from-campaign');
-    Route::post('/domains/{id}/toggle-sold', [DomainController::class, 'toggleSold'])->name('domains.toggle-sold');
-    Route::put('/domains/{id}', [DomainController::class, 'update'])->name('domains.update');
-    Route::delete('/domains/{id}', [DomainController::class, 'destroy'])->name('domains.destroy');
 
     // Campaigns
     Route::get('/campaigns', [CampaignController::class, 'index'])->name('campaigns.index');

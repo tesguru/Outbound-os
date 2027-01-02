@@ -6,7 +6,6 @@ use App\Models\Campaign;
 use App\Models\CampaignWebsite;
 use App\Models\Followup;
 use App\Models\GmailAccount;
-use App\Models\Lead;
 use App\Models\Recipient;
 use App\Models\Template;
 use App\Services\GmailService;
@@ -26,20 +25,12 @@ class RecipientController extends Controller
                             ->with('gmailAccounts')
                             ->firstOrFail();
 
-        $savedLeads = Lead::where('user_id', Auth::id())
-                          ->where('status', '!=', 'lost')
-                          ->orderBy('updated_at', 'desc')
-                          ->limit(2000)
-                          ->get();
-
-        $leadLists = $savedLeads->groupBy(fn($l) => $l->list_name ?: 'No list');
-
         // If campaign was just created with leads, send user straight to analyse/split.
         if (session()->has('analysed_recipients_' . $campaignId) && $campaign->recipients()->count() === 0) {
             return redirect()->route('campaigns.recipients.analyse', $campaignId);
         }
 
-        return view('recipients.paste', compact('campaign', 'savedLeads', 'leadLists'));
+        return view('recipients.paste', compact('campaign'));
     }
 
     // ============================================================
@@ -282,21 +273,6 @@ class RecipientController extends Controller
                 'status'               => 'pending',
                 'is_bounced'           => false,
             ]);
-
-            // ── Upsert into master Leads Saver list ──
-            $lead = Lead::firstOrNew([
-                'user_id' => Auth::id(),
-                'email'   => strtolower($recipient['email']),
-            ]);
-
-            $lead->fill([
-                'first_name'         => $firstName ?: ($lead->first_name ?? ''),
-                'company_name'       => $companyName ?: ($lead->company_name ?? ''),
-                'domain'             => $campaign->domain ?: $lead->domain,
-                'source_campaign_id' => $campaignId,
-                'status'             => $lead->exists ? $lead->status : 'saved',
-            ]);
-            $lead->save();
 
             $saved++;
         }
@@ -715,20 +691,6 @@ public function createFollowupsBatch(Request $request, $campaignId)
                  ->whereIn('id', $request->recipient_ids)
                  ->update(['status' => 'sent']);
 
-        // Keep the master Leads Saver in sync
-        $emails = Recipient::where('campaign_id', $campaignId)
-                           ->whereIn('id', $request->recipient_ids)
-                           ->pluck('email')
-                           ->map(fn($e) => strtolower($e))
-                           ->all();
-
-        if (!empty($emails)) {
-            \App\Models\Lead::where('user_id', Auth::id())
-                            ->whereIn('email', $emails)
-                            ->where('status', 'saved')
-                            ->update(['status' => 'contacted']);
-        }
-
         return redirect()->route('campaigns.show', $campaignId)
                          ->with('success', '✅ Recipients marked as sent!');
     }
@@ -745,12 +707,6 @@ public function createFollowupsBatch(Request $request, $campaignId)
                               ->firstOrFail();
 
         $recipient->update(['status' => 'replied']);
-
-        // Keep the master Leads Saver in sync
-        \App\Models\Lead::where('user_id', Auth::id())
-                        ->where('email', strtolower($recipient->email))
-                        ->where('status', '!=', 'sold')
-                        ->update(['status' => 'replied']);
 
         return redirect()->route('campaigns.show', $campaignId)
                          ->with('success', '✅ Marked as replied!');

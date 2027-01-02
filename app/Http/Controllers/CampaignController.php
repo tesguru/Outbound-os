@@ -106,12 +106,6 @@ class CampaignController extends Controller
             ]);
         }
 
-        // ── Track this domain in the Domain CRM (auto-create if missing) ──
-        \App\Models\Domain::firstOrCreate(
-            ['user_id' => Auth::id(), 'domain' => $domainValue],
-            ['price' => 0, 'currency' => 'USD', 'status' => 'outbounding']
-        );
-
         // ── Create Gmail label on EVERY account via queued jobs ──────────
         // Keeps campaign creation fast. Each account gets its own copy of
         // the label; the first account saves the reference on the campaign.
